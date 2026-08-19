@@ -1,0 +1,192 @@
+<Project Sdk="Godot.NET.Sdk/4.5.1">
+  <PropertyGroup>
+    <TargetFramework>net9.0</TargetFramework>
+    <ImplicitUsings>true</ImplicitUsings>
+    <LangVersion>12.0</LangVersion>
+    <Nullable>enable</Nullable>
+
+    <Sts2Dir>D:\Steam\steamapps\common\Slay the Spire 2</Sts2Dir>
+    <GodotExe>C:\dev\Godot_v4.5.1-stable_mono_win64\Godot_v4.5.1-stable_mono_win64.exe</GodotExe>
+    <Sts2BinaryRoot>E:\STS\STS2\STS2 binary</Sts2BinaryRoot>
+    <JmcModLibDir>E:\STS\STS2\BuildTools\JmcModLib</JmcModLibDir>
+
+    <Sts2LatestVersion>0.107.1</Sts2LatestVersion>
+    <Sts2BetaVersion>0.111.0</Sts2BetaVersion>
+    <Sts2GameVersion Condition="'$(Sts2GameVersion)' == '' and $([System.String]::Copy('$(Configuration)').StartsWith('Release '))">$([System.String]::Copy('$(Configuration)').Substring(8))</Sts2GameVersion>
+    <Sts2GameVersion Condition="'$(Sts2GameVersion)' == ''">$(Sts2BetaVersion)</Sts2GameVersion>
+    <Sts2DataDir>$(Sts2BinaryRoot)\$(Sts2GameVersion)\data_sts2_windows_x86_64</Sts2DataDir>
+
+    <!-- The full mod is loaded by the game from this directory. -->
+    <ModDeployDir>$(Sts2Dir)\mods\$(MSBuildProjectName)</ModDeployDir>
+    <DispatchPublishDir Condition="'$(DispatchPublishDir)' == ''">$(ModDeployDir)</DispatchPublishDir>
+
+    <!-- Runtime-only references for local dependent mods; this directory is outside the game's mods tree. -->
+    <LocalDependenciesRoot Condition="'$(LocalDependenciesRoot)' == ''">E:\STS\STS2\Dependencies</LocalDependenciesRoot>
+    <LocalDependencyPublishDir>$(LocalDependenciesRoot)\$(MSBuildProjectName)</LocalDependencyPublishDir>
+
+    <AssemblyName>$(MSBuildProjectName)</AssemblyName>
+    <BuildRuntimeOnly Condition="'$(BuildRuntimeOnly)' == ''">false</BuildRuntimeOnly>
+    <AssemblyName Condition="'$(BuildRuntimeOnly)' == 'true'">$(MSBuildProjectName).Runtime</AssemblyName>
+    <DeployMod Condition="'$(DeployMod)' == ''">false</DeployMod>
+    <CollectRuntime Condition="'$(CollectRuntime)' == ''">false</CollectRuntime>
+    <CollectModAssets Condition="'$(CollectModAssets)' == ''">false</CollectModAssets>
+    <EnableJmcDispatch Condition="'$(EnableJmcDispatch)' == ''">false</EnableJmcDispatch>
+
+    <Sts2GameVersionDefine Condition="'$(Sts2GameVersion)' == '$(Sts2LatestVersion)'">STS2_Stable</Sts2GameVersionDefine>
+    <Sts2GameVersionDefine Condition="'$(Sts2GameVersion)' == '$(Sts2BetaVersion)'">STS2_Beta</Sts2GameVersionDefine>
+    <DefineConstants>$(DefineConstants);$(Sts2GameVersionDefine)</DefineConstants>
+    <Optimize Condition="$([System.String]::Copy('$(Configuration)').StartsWith('Release '))">true</Optimize>
+    <DebugType Condition="$([System.String]::Copy('$(Configuration)').StartsWith('Release '))">portable</DebugType>
+    <Configurations>Release $(Sts2LatestVersion);Release $(Sts2BetaVersion);ExportDebug;ExportRelease</Configurations>
+    <Platforms>AnyCPU</Platforms>
+
+    <JmcDispatchModName>$(MSBuildProjectName)</JmcDispatchModName>
+    <JmcDispatchPublishDir>$(DispatchPublishDir)</JmcDispatchPublishDir>
+    <JmcDispatchInitializerType>FBECore.Scripts.Entry</JmcDispatchInitializerType>
+    <JmcDispatchInitializerMethod>Init</JmcDispatchInitializerMethod>
+    <JmcDispatchSetRuntimeAssemblyName>false</JmcDispatchSetRuntimeAssemblyName>
+    <JmcDispatchRuntimeAssemblyName>$(MSBuildProjectName).Runtime</JmcDispatchRuntimeAssemblyName>
+    <JmcDispatchRuntimeFileName>$(MSBuildProjectName).Runtime.dll</JmcDispatchRuntimeFileName>
+    <BlockBuildIfProcessRunning>SlayTheSpire2</BlockBuildIfProcessRunning>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Sts2SupportedVersion Include="$(Sts2LatestVersion)">
+      <Configuration>Release $(Sts2LatestVersion)</Configuration>
+      <MaxGameVersionExclusive>0.108.0</MaxGameVersionExclusive>
+    </Sts2SupportedVersion>
+    <Sts2SupportedVersion Include="$(Sts2BetaVersion)">
+      <Configuration>Release $(Sts2BetaVersion)</Configuration>
+      <MaxGameVersionExclusive>0.112.0</MaxGameVersionExclusive>
+    </Sts2SupportedVersion>
+  </ItemGroup>
+
+  <ItemGroup>
+    <Reference Include="sts2">
+      <HintPath>$(Sts2DataDir)\sts2.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+    <Reference Include="0Harmony">
+      <HintPath>$(Sts2DataDir)\0Harmony.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+    <PackageReference Include="STS2.RitsuLib" Version="0.5.12"
+                      Condition="'$(Sts2GameVersion)' == '$(Sts2BetaVersion)'" />
+    <PackageReference Include="STS2.RitsuLib.Compat.0.107.1" Version="0.4.66"
+                      Condition="'$(Sts2GameVersion)' == '$(Sts2LatestVersion)'" />
+  </ItemGroup>
+
+  <ItemGroup Condition="'$(EnableJmcDispatch)' == 'true'">
+    <JmcDispatchRuntime Include="__placeholder__" />
+  </ItemGroup>
+
+  <Target Name="CheckProcessBeforeBuild" BeforeTargets="PrepareForBuild"
+          Condition="'$(DesignTimeBuild)' != 'true' and '$(IsInnerGodotExport)' != 'true'">
+    <Exec Command="powershell -NoProfile -ExecutionPolicy Bypass -Command &quot;if (Get-Process -Name '$(BlockBuildIfProcessRunning)' -ErrorAction SilentlyContinue) { exit 1 } else { exit 0 }&quot;"
+          IgnoreExitCode="true">
+      <Output TaskParameter="ExitCode" PropertyName="_ProcessCheckExitCode" />
+    </Exec>
+    <Error Condition="'$(_ProcessCheckExitCode)' != '0'"
+           Text="检测到进程 $(BlockBuildIfProcessRunning).exe 正在运行，已中止构建。请先关闭游戏后再重新 build。" />
+  </Target>
+
+  <Target Name="PrintSts2BuildContext" BeforeTargets="CoreCompile" Condition="'$(DesignTimeBuild)' != 'true'">
+    <Message Importance="high"
+             Text="Compiling FBECore for STS2 $(Sts2GameVersion) [$(Configuration)] — define: $(Sts2GameVersionDefine)" />
+  </Target>
+
+  <Target Name="PrepareJmcDispatchRuntimeItems" BeforeTargets="JmcDispatchNormalize"
+          Condition="'$(EnableJmcDispatch)' == 'true'">
+    <ItemGroup>
+      <JmcDispatchRuntime Remove="@(JmcDispatchRuntime)" />
+    </ItemGroup>
+    <ItemGroup Condition="'$(DispatchPackageVersion)' == ''">
+      <JmcDispatchRuntime Include="%(Sts2SupportedVersion.Identity)">
+        <MinGameVersion>%(Sts2SupportedVersion.Identity)</MinGameVersion>
+        <MaxGameVersionExclusive>%(Sts2SupportedVersion.MaxGameVersionExclusive)</MaxGameVersionExclusive>
+        <RuntimeAssembly>runtimes/%(Sts2SupportedVersion.Identity)/$(MSBuildProjectName).Runtime.dll</RuntimeAssembly>
+        <ProbeDirectories>runtimes/%(Sts2SupportedVersion.Identity)</ProbeDirectories>
+        <SourcePath>$(DispatchPublishDir)\runtimes\%(Sts2SupportedVersion.Identity)\$(MSBuildProjectName).Runtime.dll</SourcePath>
+        <ProbeAllDlls>false</ProbeAllDlls>
+      </JmcDispatchRuntime>
+    </ItemGroup>
+    <ItemGroup Condition="'$(DispatchPackageVersion)' != ''">
+      <JmcDispatchRuntime Include="$(DispatchPackageVersion)">
+        <MinGameVersion>$(DispatchPackageVersion)</MinGameVersion>
+        <MaxGameVersionExclusive>$(DispatchPackageMaxGameVersionExclusive)</MaxGameVersionExclusive>
+        <RuntimeAssembly>runtimes/$(DispatchPackageVersion)/$(MSBuildProjectName).Runtime.dll</RuntimeAssembly>
+        <ProbeDirectories>runtimes/$(DispatchPackageVersion)</ProbeDirectories>
+        <SourcePath>$(DispatchPublishDir)\runtimes\$(DispatchPackageVersion)\$(MSBuildProjectName).Runtime.dll</SourcePath>
+        <ProbeAllDlls>false</ProbeAllDlls>
+      </JmcDispatchRuntime>
+    </ItemGroup>
+  </Target>
+
+  <Target Name="CollectRuntime" AfterTargets="Build"
+          Condition="'$(BuildRuntimeOnly)' == 'true' and '$(CollectRuntime)' == 'true'">
+    <PropertyGroup>
+      <RuntimePublishDir>$(DispatchPublishDir)\runtimes\$(Sts2GameVersion)</RuntimePublishDir>
+    </PropertyGroup>
+    <MakeDir Directories="$(RuntimePublishDir)" />
+    <Copy SourceFiles="$(TargetPath)"
+          DestinationFiles="$(RuntimePublishDir)\$(MSBuildProjectName).Runtime.dll"
+          SkipUnchangedFiles="true" />
+  </Target>
+
+  <!-- A compile-time reference mirror. The manifest records the FBECore version for local consumers. -->
+  <Target Name="PublishLocalRuntimeReference" AfterTargets="CollectRuntime"
+          Condition="'$(BuildRuntimeOnly)' == 'true' and '$(CollectRuntime)' == 'true'">
+    <PropertyGroup>
+      <LocalRuntimeReferenceDir>$(LocalDependencyPublishDir)\runtimes\$(Sts2GameVersion)</LocalRuntimeReferenceDir>
+    </PropertyGroup>
+    <MakeDir Directories="$(LocalRuntimeReferenceDir)" />
+    <Copy SourceFiles="$(TargetPath)"
+          DestinationFiles="$(LocalRuntimeReferenceDir)\$(MSBuildProjectName).Runtime.dll"
+          SkipUnchangedFiles="true" />
+    <Copy SourceFiles="$(MSBuildProjectDirectory)\$(MSBuildProjectName).json"
+          DestinationFiles="$(LocalDependencyPublishDir)\$(MSBuildProjectName).json"
+          SkipUnchangedFiles="true" />
+  </Target>
+
+  <Target Name="CollectModAssets" AfterTargets="Build"
+          Condition="'$(IsInnerGodotExport)' != 'true' and '$(BuildRuntimeOnly)' != 'true' and '$(CollectModAssets)' == 'true'">
+    <MakeDir Directories="$(DispatchPublishDir)" />
+    <Copy SourceFiles="$(MSBuildProjectDirectory)\$(MSBuildProjectName).json"
+          DestinationFiles="$(DispatchPublishDir)\$(MSBuildProjectName).json"
+          SkipUnchangedFiles="true" />
+    <Exec WorkingDirectory="$(MSBuildProjectDirectory)"
+          Command="&quot;$(GodotExe)&quot; --headless --verbose --path &quot;$(MSBuildProjectDirectory)&quot; --export-pack &quot;Windows Desktop&quot; &quot;$(DispatchPublishDir)\$(MSBuildProjectName).pck&quot;"
+          EnvironmentVariables="IsInnerGodotExport=true;MSBUILDDISABLENODEREUSE=1" />
+  </Target>
+
+  <Target Name="CurrentVersion">
+    <ItemGroup>
+      <_CurrentSts2SupportedVersion Include="@(Sts2SupportedVersion)"
+                                    Condition="'%(Sts2SupportedVersion.Identity)' == '$(Sts2GameVersion)'" />
+    </ItemGroup>
+    <Error Condition="'@(_CurrentSts2SupportedVersion)' == ''"
+           Text="当前 Sts2GameVersion=$(Sts2GameVersion) 不在 Sts2SupportedVersion 矩阵中。" />
+    <RemoveDir Directories="$(DispatchPublishDir)\runtimes\$(Sts2GameVersion)" />
+    <MSBuild Projects="$(MSBuildProjectFullPath)" Targets="Build"
+             Properties="Configuration=$(Configuration);Sts2GameVersion=$(Sts2GameVersion);BuildRuntimeOnly=true;CollectRuntime=true;DeployMod=false;DispatchPublishDir=$(DispatchPublishDir)" />
+    <MSBuild Projects="$(MSBuildProjectFullPath)" Targets="Build"
+             Properties="Configuration=$(Configuration);Sts2GameVersion=$(Sts2GameVersion);EnableJmcDispatch=true;DeployMod=false;DispatchPackageVersion=$(Sts2GameVersion);DispatchPackageMaxGameVersionExclusive=%(_CurrentSts2SupportedVersion.MaxGameVersionExclusive);DispatchPublishDir=$(DispatchPublishDir)" />
+    <MSBuild Projects="$(MSBuildProjectFullPath)" Targets="Build"
+             Properties="Configuration=$(Configuration);Sts2GameVersion=$(Sts2GameVersion);DeployMod=false;CollectModAssets=true;DispatchPublishDir=$(DispatchPublishDir)" />
+  </Target>
+
+  <Target Name="AllVersion">
+    <RemoveDir Directories="$(DispatchPublishDir)\runtimes" />
+    <RemoveDir Directories="$(LocalDependencyPublishDir)\runtimes" />
+    <MSBuild Projects="$(MSBuildProjectFullPath)" Targets="Build"
+             Properties="Configuration=%(Sts2SupportedVersion.Configuration);BuildRuntimeOnly=true;CollectRuntime=true;DeployMod=false;DispatchPublishDir=$(DispatchPublishDir)" />
+    <MSBuild Projects="$(MSBuildProjectFullPath)" Targets="Build"
+             RemoveProperties="DispatchPackageVersion;DispatchPackageMaxGameVersionExclusive;PackageVersion"
+             Properties="Configuration=$(Configuration);EnableJmcDispatch=true;DeployMod=false;DispatchPublishDir=$(DispatchPublishDir)" />
+    <MSBuild Projects="$(MSBuildProjectFullPath)" Targets="Build"
+             Properties="Configuration=$(Configuration);DeployMod=false;CollectModAssets=true;DispatchPublishDir=$(DispatchPublishDir)" />
+  </Target>
+
+  <Import Project="$(JmcModLibDir)\JmcModLib.Dispatch.targets"
+          Condition="'$(EnableJmcDispatch)' == 'true' and Exists('$(JmcModLibDir)\JmcModLib.Dispatch.targets')" />
+</Project>

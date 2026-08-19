@@ -1,0 +1,34 @@
+# FBECore 构建与本地依赖分发
+
+FBECore 同时支持 `0.107.1` 与 `0.111.0`。它使用 JML Dispatch：根目录的 `FBECore.dll` 是入口 DLL，真正的公共 API 位于按游戏版本区分的 `FBECore.Runtime.dll`。
+
+## 输出位置
+
+完整的、由游戏加载的 mod 包发布到：
+
+```text
+D:\Steam\steamapps\common\Slay the Spire 2\mods\FBECore\
+  FBECore.json
+  FBECore.pck
+  FBECore.dll
+  FBECore.dispatch.json
+  runtimes\<version>\FBECore.Runtime.dll
+```
+
+编译引用镜像包含 Runtime DLL 和用于读取前置版本的 manifest，发布到工作区而非游戏目录：
+
+```text
+E:\STS\STS2\Dependencies\FBECore\
+  FBECore.json
+  runtimes\<version>\FBECore.Runtime.dll
+```
+
+`FBECore.json` 在此仅用于描述当前 FBECore 版本；每次构建都会覆盖为最新版本。不要把 `Dependencies` 放到游戏的 `mods` 目录内，也不要把 PCK 或入口 `FBECore.dll` 复制到该目录。游戏会递归扫描 `mods`，重复 manifest 会造成重复 mod ID。
+
+## 构建目标
+
+- `build`：打包当前 beta 版本，更新游戏目录和对应版本的本地 Runtime 引用。
+- `build 0.107.1`：仅更新稳定版 Runtime。
+- `build all`：重建所有 Runtime；会清理并重建游戏包与本地 `Dependencies\FBECore\runtimes`。
+
+下层 mod 必须依据 `Sts2GameVersion` 引用 `Dependencies\FBECore\runtimes\<version>\FBECore.Runtime.dll`，且设置 `Private=false`。运行时依赖仍由 manifest 中的 `FBECore` mod ID 保证加载顺序。

@@ -1,0 +1,22 @@
+# Godot editor and generated build outputs
+.godot/
+/android/
+/bin/
+/obj/
+/dist/
+
+# IDE-local files
+.idea/
+*.DotSettings.user
+
+# Imported or generated binary assets
+*.png
+*.jpg
+*.wav
+*.ogg
+*.mp3
+icon.svg
+icon.svg.import
+export_credentials.cfg
+*.translation
+*.tmp
