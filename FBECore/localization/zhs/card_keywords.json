@@ -1,4 +1,12 @@
 {
-  "FBE_CORE_KEYWORD_AFTERLIFE.title": "阴世",
-  "FBE_CORE_KEYWORD_AFTERLIFE.description": "这张牌被消耗时，触发其阴世效果。"
+  "FBE_CORE_KEYWORD_AFTERLIFE.title": "消耗时",
+  "FBE_CORE_KEYWORD_AFTERLIFE.description": "当这张牌被消耗时，触发其[gold]消耗时[/gold]效果。",
+  "FBE_CORE_KEYWORD_AUTOMATIC.title": "自动",
+  "FBE_CORE_KEYWORD_AUTOMATIC.description": "每当你抽到这张牌时，自动打出。其目标由卡牌自身决定。",
+  "FBE_CORE_KEYWORD_ON_DRAW.title": "抽到时",
+  "FBE_CORE_KEYWORD_ON_DRAW.description": "每当你抽到这张牌时，立刻触发其[gold]抽到时[/gold]效果。",
+  "FBE_CORE_KEYWORD_ON_END_OF_TURN_IN_HAND.title": "留手后",
+  "FBE_CORE_KEYWORD_ON_END_OF_TURN_IN_HAND.description": "回合结束时，如果这张牌在你的手牌中，触发其[gold]留手后[/gold]效果。",
+  "FBE_CORE_KEYWORD_WHILE_IN_HAND.title": "在手时",
+  "FBE_CORE_KEYWORD_WHILE_IN_HAND.description": "只要这张牌在你的手牌中，其[gold]在手时[/gold]效果就会一直触发。"
 }

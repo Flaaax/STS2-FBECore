@@ -1,4 +1,12 @@
 {
-  "FBE_CORE_KEYWORD_AFTERLIFE.title": "Afterlife",
-  "FBE_CORE_KEYWORD_AFTERLIFE.description": "When this card is Exhausted, trigger its Afterlife effect."
+  "FBE_CORE_KEYWORD_AFTERLIFE.title": "On Exhaust",
+  "FBE_CORE_KEYWORD_AFTERLIFE.description": "When this card is Exhausted, trigger its On Exhaust effect.",
+  "FBE_CORE_KEYWORD_AUTOMATIC.title": "Automatic",
+  "FBE_CORE_KEYWORD_AUTOMATIC.description": "When drawn, this card is played automatically. The card determines its own target.",
+  "FBE_CORE_KEYWORD_ON_DRAW.title": "On Draw",
+  "FBE_CORE_KEYWORD_ON_DRAW.description": "When this card is drawn, trigger its effect immediately.",
+  "FBE_CORE_KEYWORD_ON_END_OF_TURN_IN_HAND.title": "Held at Turn End",
+  "FBE_CORE_KEYWORD_ON_END_OF_TURN_IN_HAND.description": "At the end of the turn, if this card is in your hand, trigger its effect.",
+  "FBE_CORE_KEYWORD_WHILE_IN_HAND.title": "While in Hand",
+  "FBE_CORE_KEYWORD_WHILE_IN_HAND.description": "As long as this card is in your hand, its effect remains active."
 }

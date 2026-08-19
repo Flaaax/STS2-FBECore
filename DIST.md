@@ -35,4 +35,4 @@ E:\STS\STS2\Dependencies\FBECore\
 
 ## 共享关键词
 
-共享关键词归 FBECore 所有。本地化表放在 `FBECore/localization/<语言>/card_keywords.json`，键名使用 `FBE_CORE_KEYWORD_<名称>`。例如“阴世”使用 `FBE_CORE_KEYWORD_AFTERLIFE`；下层 mod 应引用 `FBECore.Scripts.Keywords.FBECoreKeywords.Afterlife`，不要重新注册同义关键词。
+共享关键词归 FBECore 所有。本地化表放在 `FBECore/localization/<语言>/card_keywords.json`，键名使用 `FBE_CORE_KEYWORD_<名称>`。例如“阴世”和“自动”分别使用 `FBE_CORE_KEYWORD_AFTERLIFE`、`FBE_CORE_KEYWORD_AUTOMATIC`；下层 mod 应引用 `FBECore.Scripts.Keywords.FBECoreKeywords` 中的对应字段，不要重新注册同义关键词。`Afterlife`、`OnDraw`、`OnEndOfTurnInHand` 与 `WhileInHand` 是手动标记，不会自动注入卡牌描述；内容本地化应自行写出关键词名称。
