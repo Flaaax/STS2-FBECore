@@ -5,6 +5,8 @@ using MegaCrit.Sts2.Core.Logging;
 using MegaCrit.Sts2.Core.Modding;
 using STS2RitsuLib;
 using STS2RitsuLib.Interop;
+using STS2RitsuLib.Patching.Core;
+using FBECore.Scripts.Patches;
 
 namespace FBECore.Scripts;
 
@@ -15,6 +17,9 @@ public static class Entry
 
     public static Logger Log { get; } = RitsuLibFramework.CreateLogger(ModId);
 
+    private static readonly ModPatcher Patcher =
+        RitsuLibFramework.CreatePatcher(ModId, "keywords", "keywords");
+
     public static void Init()
     {
         var assembly = Assembly.GetExecutingAssembly();
@@ -22,6 +27,9 @@ public static class Entry
 
         RitsuLibFramework.EnsureGodotScriptsRegistered(assembly, Log);
         ModTypeDiscoveryHub.RegisterModAssembly(ModId, assembly);
+
+        Patcher.RegisterPatch<FleetingDescriptionPatch>();
+        Patcher.PatchAll();
 
         Log.Info("FBECore initialized.");
     }
