@@ -32,3 +32,7 @@ E:\STS\STS2\Dependencies\FBECore\
 - `build all`：重建所有 Runtime；会清理并重建游戏包与本地 `Dependencies\FBECore\runtimes`。
 
 下层 mod 必须依据 `Sts2GameVersion` 引用 `Dependencies\FBECore\runtimes\<version>\FBECore.Runtime.dll`，且设置 `Private=false`。运行时依赖仍由 manifest 中的 `FBECore` mod ID 保证加载顺序。
+
+## 共享关键词
+
+共享关键词归 FBECore 所有。本地化表放在 `FBECore/localization/<语言>/card_keywords.json`，键名使用 `FBE_CORE_KEYWORD_<名称>`。例如“阴世”使用 `FBE_CORE_KEYWORD_AFTERLIFE`；下层 mod 应引用 `FBECore.Scripts.Keywords.FBECoreKeywords.Afterlife`，不要重新注册同义关键词。
