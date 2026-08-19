@@ -80,7 +80,7 @@
     <JmcDispatchRuntime Include="__placeholder__" />
   </ItemGroup>
 
-  <Target Name="CheckProcessBeforeBuild" BeforeTargets="PrepareForBuild"
+  <Target Name="CheckProcessBeforeBuild" BeforeTargets="PrepareForBuild;CurrentVersion;AllVersion"
           Condition="'$(DesignTimeBuild)' != 'true' and '$(IsInnerGodotExport)' != 'true'">
     <Exec Command="powershell -NoProfile -ExecutionPolicy Bypass -Command &quot;if (Get-Process -Name '$(BlockBuildIfProcessRunning)' -ErrorAction SilentlyContinue) { exit 1 } else { exit 0 }&quot;"
           IgnoreExitCode="true">

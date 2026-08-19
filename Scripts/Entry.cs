@@ -6,6 +6,7 @@ using MegaCrit.Sts2.Core.Modding;
 using STS2RitsuLib;
 using STS2RitsuLib.Interop;
 using STS2RitsuLib.Patching.Core;
+using FBECore.Scripts.Multiplayer;
 using FBECore.Scripts.Patches;
 
 namespace FBECore.Scripts;
@@ -16,6 +17,7 @@ public static class Entry
     public const string ModId = "FBECore";
 
     public static Logger Log { get; } = RitsuLibFramework.CreateLogger(ModId);
+    public static bool EnableRelicInventoryFlashScalePatch { get; private set; } = true;
 
     private static readonly ModPatcher Patcher =
         RitsuLibFramework.CreatePatcher(ModId, "keywords", "keywords");
@@ -27,8 +29,12 @@ public static class Entry
 
         RitsuLibFramework.EnsureGodotScriptsRegistered(assembly, Log);
         ModTypeDiscoveryHub.RegisterModAssembly(ModId, assembly);
+        AuthoritativeCardCandidateSync.Register();
 
         Patcher.RegisterPatch<FleetingDescriptionPatch>();
+        Patcher.RegisterPatch<CardCarouselPreviewPatch>();
+        if (EnableRelicInventoryFlashScalePatch)
+            Patcher.RegisterPatch<RelicInventoryFlashScalePatch>();
         Patcher.PatchAll();
 
         Log.Info("FBECore initialized.");

@@ -52,7 +52,7 @@ internal sealed class FleetingDescriptionPatch : IPatchMethod
 		var eternalLineIndex = lines.FindIndex(line => line == eternalText);
 		if (eternalLineIndex >= 0)
 		{
-			lines[eternalLineIndex] = $"{eternalText} {fleetingText}";
+			lines[eternalLineIndex] = $"{eternalText}{fleetingText}";
 		}
 		else
 		{
