@@ -1,3 +1,6 @@
+## 0.1.5
+新增 `FbeAudio`：通过 Godot `AudioStreamPlayer` 播放短音效与循环音频。
+
 ## 0.1.4
 添加CardCarouselPreview钩子，允许幻灯片切换播放卡牌预览
 优化“永恒”与“易逝”同屏时的显示

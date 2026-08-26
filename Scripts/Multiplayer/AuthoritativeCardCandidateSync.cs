@@ -24,16 +24,17 @@ public enum CardCandidateAuthority
 }
 
 /// <summary>
-/// Identifies one authoritative candidate-card snapshot within a run action.
+/// Identifies one authoritative candidate-card snapshot within a deterministic run-context invocation.
 /// All peers must use exactly the same values, including <see cref="FeatureId"/> and
 /// <see cref="RunLocation"/>.
 /// </summary>
 /// <param name="FeatureId">A stable, globally unique feature id, such as <c>MyMod.MyFeature.v1</c>.</param>
 /// <param name="OwnerNetId">The owner of the effect; this peer is authoritative when using <see cref="CardCandidateAuthority.Owner"/>.</param>
-/// <param name="ActionId">The id of the currently running synchronized game action.</param>
+/// <param name="ActionId">The id of the currently running synchronized game action, or a stable
+/// sentinel when the caller is a deterministic callback outside the action queue.</param>
 /// <param name="SourceInstanceId">A stable id for the card, relic, or other source instance.</param>
-/// <param name="InvocationIndex">Distinguishes multiple invocations from the same source in one action.</param>
-/// <param name="Location">The run location containing the action.</param>
+/// <param name="InvocationIndex">Distinguishes multiple invocations from the same source in one run context.</param>
+/// <param name="Location">The run location containing the invocation.</param>
 public readonly record struct CardCandidateSyncKey(
 	string FeatureId,
 	ulong OwnerNetId,
