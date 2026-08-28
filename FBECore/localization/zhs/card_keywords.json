@@ -3,7 +3,7 @@
   "FBE_CORE_KEYWORD_AFTERLIFE.description": "当这张牌被消耗时，触发对应效果。",
   "FBE_CORE_KEYWORD_AUTOMATIC.title": "自动",
   "FBE_CORE_KEYWORD_AUTOMATIC.description": "每当你抽到这张牌时，自动打出。其目标由卡牌自身决定。",
-  "FBE_CORE_KEYWORD_FLEETING.title": "易逝",
+  "FBE_CORE_KEYWORD_FLEETING.title": "消无",
   "FBE_CORE_KEYWORD_FLEETING.description": "这张牌具有[gold]消耗[/gold]和[gold]虚无[/gold]。",
   "FBE_CORE_KEYWORD_ON_DRAW.title": "抽到时",
   "FBE_CORE_KEYWORD_ON_DRAW.description": "每当你抽到这张牌时，触发对应效果。",

@@ -7,8 +7,8 @@
 
 ## 共享关键词使用指南
 
-- **易逝**（`FBECoreKeywords.Fleeting`）是显示用的合并关键词，会自动追加在卡牌描述末尾，并隐藏原版自动生成的“消耗。”和“虚无。”描述行。
-- 使用易逝的卡牌**仍必须手动同时加入** `CardKeyword.Exhaust`（消耗）和 `CardKeyword.Ethereal`（虚无）。易逝本身不赋予这两个机制；这两个原版词条负责实际效果、原版/第三方模组的关键词识别，以及对应的悬浮提示。
+- **消无**（`FBECoreKeywords.Fleeting`）是显示用的合并关键词，会自动追加在卡牌描述末尾，并隐藏原版自动生成的“消耗。”和“虚无。”描述行。
+- 使用消无的卡牌**仍必须手动同时加入** `CardKeyword.Exhaust`（消耗）和 `CardKeyword.Ethereal`（虚无）。消无本身不赋予这两个机制；这两个原版词条负责实际效果、原版/第三方模组的关键词识别，以及对应的悬浮提示。
 - 推荐写法：`public override IEnumerable<CardKeyword> CanonicalKeywords => [FBECoreKeywords.Fleeting, CardKeyword.Exhaust, CardKeyword.Ethereal];`
 
 # 开发FBECore

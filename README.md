@@ -29,11 +29,11 @@ public override IEnumerable<CardKeyword> CanonicalKeywords =>
 ];
 ```
 
-当前包含：`Afterlife`（消耗时）、`Automatic`（自动）、`OnDraw`（抽到时）、`OnEndOfTurnInHand`（留手后）、`WhileInHand`（在手时）和 `Fleeting`（易逝）。除 `Automatic` 外，前几项是显示/标记用关键词，卡牌描述需要自行写出对应文字。
+当前包含：`Afterlife`（消耗时）、`Automatic`（自动）、`OnDraw`（抽到时）、`OnEndOfTurnInHand`（留手后）、`WhileInHand`（在手时）和 `Fleeting`（消无）。除 `Automatic` 外，前几项是显示/标记用关键词，卡牌描述需要自行写出对应文字。
 
-### 易逝
+### 消无
 
-`Fleeting` 会在卡牌描述末尾显示“易逝”，并隐藏原版自动生成的“消耗。”与“虚无。”描述行；它本身**不赋予**消耗或虚无机制。因此必须同时加入原版关键词：
+`Fleeting` 会在卡牌描述末尾显示“消无”，并隐藏原版自动生成的“消耗。”与“虚无。”描述行；它本身**不赋予**消耗或虚无机制。因此必须同时加入原版关键词：
 
 ```csharp
 public override IEnumerable<CardKeyword> CanonicalKeywords =>
@@ -104,4 +104,3 @@ var candidates = await AuthoritativeCardCandidateSync.GetCandidates(
 ```
 
 `FeatureId` 应为稳定且全局唯一的标识；`ActionId`、来源实例、调用序号和地点也必须在各端一致。单人和回放模式下会直接在本地生成候选。
-
