@@ -8,7 +8,7 @@ FBE Core 是 FBE 系列模组共用的基础库，提供共享关键词与一些
 
 ```json
 "dependencies": [
-  { "id": "FBECore", "min_version": "0.1.5" }
+  { "id": "FBECore", "min_version": "0.1.7" }
 ]
 ```
 
@@ -51,10 +51,26 @@ public override IEnumerable<CardKeyword> CanonicalKeywords =>
 ```csharp
 FbeAudio.PlayOneShot("res://MyMod/audio/hit.ogg");
 
+// 从音频的第 2 秒开始播放。PlayRandom 同样支持此选项。
+FbeAudio.PlayOneShot(
+    "res://MyMod/audio/voice.ogg",
+    new AudioPlaybackOptions { StartPositionSeconds = 2f });
+
+var playback = FbeAudio.PlayOneShot(
+    "res://MyMod/audio/voice.ogg",
+    new AudioPlaybackOptions { DelaySeconds = 0.5f, StartPositionSeconds = 2f });
+
+// 可在延迟期间或开始播放后随时取消。
+playback.Handle?.TryStop();
+
 FbeAudio.PlayRandom(
     ["res://MyMod/audio/hit_1.ogg", "res://MyMod/audio/hit_2.ogg"],
     new AudioPlaybackOptions { Volume = 0.8f, Pitch = 1.05f });
 ```
+
+`StartPositionSeconds` 与 `DelaySeconds` 的单位都为秒，仅用于一次性播放；二者可叠加，先等待 `DelaySeconds`，再从 `StartPositionSeconds` 开始播放。省略或设为 `0f` 时分别表示不延迟和从开头播放。负数、`NaN` 和无穷值都会按 `0f` 处理。
+
+成功排入播放队列时，`AudioPlayResult.Handle` 会提供 `AudioOneShotHandle`。调用 `TryStop()` 或 `Dispose()` 能在延迟期间取消该音频，或停止已经开始的播放；未成功排队时该句柄为 `null`。
 
 循环音频可通过返回的句柄停止；建议提供模组前缀的 `LoopKey`，以便需要时按键停止：
 

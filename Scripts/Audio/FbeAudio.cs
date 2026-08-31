@@ -26,8 +26,10 @@ public static class FbeAudio
             if (host is null)
                 return new AudioPlayResult(AudioPlayStatus.HostUnavailable);
 
-            host.PlayOneShotDeferred(stream, GetFinalVolume(options.Volume), options.Pitch);
-            return new AudioPlayResult(AudioPlayStatus.Queued);
+            var oneShotId = Guid.NewGuid().ToString("N");
+            host.PlayOneShotDeferred(oneShotId, stream, GetFinalVolume(options.Volume), options.Pitch,
+                GetStartPosition(options.StartPositionSeconds), GetDelay(options.DelaySeconds));
+            return new AudioPlayResult(AudioPlayStatus.Queued, new AudioOneShotHandle(oneShotId));
         }
         catch (Exception ex)
         {
@@ -108,6 +110,18 @@ public static class FbeAudio
                 return false;
 
             _host.StopLoopDeferred(loopKey, loopId);
+            return true;
+        }
+    }
+
+    internal static bool StopOneShot(string oneShotId)
+    {
+        lock (Sync)
+        {
+            if (_host is null || !GodotObject.IsInstanceValid(_host))
+                return false;
+
+            _host.StopOneShotDeferred(oneShotId);
             return true;
         }
     }
@@ -211,6 +225,16 @@ public static class FbeAudio
         return Math.Clamp(relativeVolume, 0f, 4f) *
                Math.Clamp(settings.VolumeMaster * settings.VolumeSfx, 0f, 1f);
     }
+
+    private static float GetStartPosition(float startPositionSeconds)
+    {
+        return float.IsFinite(startPositionSeconds) ? Math.Max(startPositionSeconds, 0f) : 0f;
+    }
+
+    private static float GetDelay(float delaySeconds)
+    {
+        return float.IsFinite(delaySeconds) ? Math.Max(delaySeconds, 0f) : 0f;
+    }
 }
 
 public enum AudioPlayStatus
@@ -223,15 +247,46 @@ public enum AudioPlayStatus
     Failed,
 }
 
-public readonly record struct AudioPlayResult(AudioPlayStatus Status)
+public readonly record struct AudioPlayResult
 {
+    public AudioPlayStatus Status { get; init; }
+    public AudioOneShotHandle? Handle { get; init; }
+
     public bool Accepted => Status == AudioPlayStatus.Queued;
+
+    public AudioPlayResult(AudioPlayStatus status)
+    {
+        Status = status;
+    }
+
+    public AudioPlayResult(AudioPlayStatus status, AudioOneShotHandle? handle)
+    {
+        Status = status;
+        Handle = handle;
+    }
+
+    public void Deconstruct(out AudioPlayStatus status)
+    {
+        status = Status;
+    }
 }
 
 public class AudioPlaybackOptions
 {
     public float Volume { get; init; } = 1f;
     public float Pitch { get; init; } = 1f;
+
+    /// <summary>
+    /// The position, in seconds, at which one-shot playback begins. Negative and non-finite values start at 0.
+    /// This option also applies to <see cref="FbeAudio.PlayRandom"/>.
+    /// </summary>
+    public float StartPositionSeconds { get; init; }
+
+    /// <summary>
+    /// The delay, in seconds, before one-shot playback begins. Negative and non-finite values play immediately.
+    /// This option also applies to <see cref="FbeAudio.PlayRandom"/>.
+    /// </summary>
+    public float DelaySeconds { get; init; }
 }
 
 public sealed class AudioLoopOptions : AudioPlaybackOptions
@@ -273,14 +328,44 @@ public sealed class AudioLoopHandle : IDisposable
     }
 }
 
+public sealed class AudioOneShotHandle : IDisposable
+{
+    private readonly string _oneShotId;
+    private bool _disposed;
+
+    internal AudioOneShotHandle(string oneShotId)
+    {
+        _oneShotId = oneShotId;
+    }
+
+    /// <summary>
+    /// Cancels delayed playback or stops playback that has already started.
+    /// </summary>
+    public bool TryStop()
+    {
+        if (_disposed)
+            return false;
+
+        _disposed = true;
+        return FbeAudio.StopOneShot(_oneShotId);
+    }
+
+    public void Dispose()
+    {
+        TryStop();
+    }
+}
+
 internal partial class FbeAudioHost : Node
 {
     private static readonly StringName SfxBus = new("SFX");
     private readonly Dictionary<string, LoopPlayer> _loopPlayers = new();
+    private readonly Dictionary<string, AudioStreamPlayer> _oneShotPlayers = new();
 
-    public void PlayOneShotDeferred(AudioStream stream, float volume, float pitch)
+    public void PlayOneShotDeferred(string oneShotId, AudioStream stream, float volume, float pitch, float startPosition,
+        float delay)
     {
-        CallDeferred(nameof(PlayOneShot), stream, volume, pitch);
+        CallDeferred(nameof(PlayOneShot), oneShotId, stream, volume, pitch, startPosition, delay);
     }
 
     public void PlayLoopDeferred(string loopKey, string loopId, AudioStream stream, float volume, float pitch,
@@ -299,6 +384,11 @@ internal partial class FbeAudioHost : Node
         CallDeferred(nameof(StopLoopByHandle), loopKey, loopId);
     }
 
+    public void StopOneShotDeferred(string oneShotId)
+    {
+        CallDeferred(nameof(StopOneShot), oneShotId);
+    }
+
     public bool IsLoopPlaying(string loopKey)
     {
         return _loopPlayers.TryGetValue(loopKey, out var loop) &&
@@ -314,7 +404,8 @@ internal partial class FbeAudioHost : Node
                loop.Player.Playing;
     }
 
-    public void PlayOneShot(AudioStream stream, float volume, float pitch)
+    public void PlayOneShot(string oneShotId, AudioStream stream, float volume, float pitch, float startPosition,
+        float delay)
     {
         try
         {
@@ -322,19 +413,21 @@ internal partial class FbeAudioHost : Node
                 return;
 
             var player = CreatePlayer(stream, volume, pitch);
+            _oneShotPlayers[oneShotId] = player;
             AddChild(player);
-            player.Finished += () =>
+            player.Finished += () => ReleaseOneShot(oneShotId, false);
+            if (delay > 0f)
             {
-                if (GodotObject.IsInstanceValid(player))
-                    player.QueueFree();
-            };
-            player.Play();
+                var timer = GetTree().CreateTimer(delay);
+                timer.Timeout += () => StartOneShot(oneShotId, startPosition);
+                return;
+            }
 
-            if (!player.Playing)
-                player.QueueFree();
+            StartOneShot(oneShotId, startPosition);
         }
         catch (Exception ex)
         {
+            ReleaseOneShot(oneShotId, true);
             GD.PushError($"[FbeAudio] One-shot playback failed.\n{ex}");
         }
     }
@@ -391,6 +484,38 @@ internal partial class FbeAudioHost : Node
     {
         if (_loopPlayers.TryGetValue(loopKey, out var loop) && loop.Id == loopId)
             StopLoopByKey(loopKey);
+    }
+
+    public void StopOneShot(string oneShotId)
+    {
+        ReleaseOneShot(oneShotId, true);
+    }
+
+    private void StartOneShot(string oneShotId, float startPosition)
+    {
+        if (!_oneShotPlayers.TryGetValue(oneShotId, out var player))
+            return;
+
+        if (!GodotObject.IsInstanceValid(player))
+        {
+            _oneShotPlayers.Remove(oneShotId);
+            return;
+        }
+
+        player.Play(startPosition);
+        if (!player.Playing)
+            ReleaseOneShot(oneShotId, false);
+    }
+
+    private void ReleaseOneShot(string oneShotId, bool stop)
+    {
+        if (!_oneShotPlayers.Remove(oneShotId, out var player) || !GodotObject.IsInstanceValid(player))
+            return;
+
+        if (stop && player.Playing)
+            player.Stop();
+
+        player.QueueFree();
     }
 
     private static AudioStreamPlayer CreatePlayer(AudioStream stream, float volume, float pitch)
