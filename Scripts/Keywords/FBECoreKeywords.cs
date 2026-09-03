@@ -26,6 +26,10 @@ namespace FBECore.Scripts.Keywords;
 	CardDescriptionPlacement = ModKeywordCardDescriptionPlacement.None,
 	IncludeInCardHoverTip = true)]
 [RegisterOwnedCardKeyword(
+	nameof(Offclass),
+	CardDescriptionPlacement = ModKeywordCardDescriptionPlacement.None,
+	IncludeInCardHoverTip = true)]
+[RegisterOwnedCardKeyword(
 	nameof(WhileInHand),
 	CardDescriptionPlacement = ModKeywordCardDescriptionPlacement.None,
 	IncludeInCardHoverTip = true)]
@@ -49,6 +53,10 @@ public sealed class FBECoreKeywords
 
 	public static readonly CardKeyword OnEndOfTurnInHand = ModContentRegistry
 		.GetQualifiedKeywordId(Entry.ModId, nameof(OnEndOfTurnInHand))
+		.GetModCardKeyword();
+
+	public static readonly CardKeyword Offclass = ModContentRegistry
+		.GetQualifiedKeywordId(Entry.ModId, nameof(Offclass))
 		.GetModCardKeyword();
 
 	public static readonly CardKeyword WhileInHand = ModContentRegistry

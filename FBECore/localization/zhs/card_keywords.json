@@ -9,6 +9,8 @@
   "FBE_CORE_KEYWORD_ON_DRAW.description": "每当你抽到这张牌时，触发对应效果。",
   "FBE_CORE_KEYWORD_ON_END_OF_TURN_IN_HAND.title": "留手后",
   "FBE_CORE_KEYWORD_ON_END_OF_TURN_IN_HAND.description": "回合结束时，如果这张牌在你的手牌中，则触发对应效果。",
+  "FBE_CORE_KEYWORD_OFFCLASS.title": "异色",
+  "FBE_CORE_KEYWORD_OFFCLASS.description": "不属于你当前角色池的牌。",
   "FBE_CORE_KEYWORD_WHILE_IN_HAND.title": "在手时",
   "FBE_CORE_KEYWORD_WHILE_IN_HAND.description": "只要这张牌在你的手牌中，其对应效果就会一直触发。"
 }
