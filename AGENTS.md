@@ -13,6 +13,9 @@
 
 # 开发FBECore
 
+## 一般规则
+- 新增或改动代码时，注释用中文
+
 ## 关键词制作指南
 
 参阅[本地化指南](#本地化指南)。用户指定描述位置时，需设定正确的ModKeywordCardDescriptionPlacement。

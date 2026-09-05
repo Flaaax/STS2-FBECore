@@ -27,7 +27,7 @@ public static class FbeAudio
                 return new AudioPlayResult(AudioPlayStatus.HostUnavailable);
 
             var oneShotId = Guid.NewGuid().ToString("N");
-            host.PlayOneShotDeferred(oneShotId, stream, GetFinalVolume(options.Volume), options.Pitch,
+            host.PlayOneShotDeferred(oneShotId, stream, options.Volume, options.VolumeChannel, options.Pitch,
                 GetStartPosition(options.StartPositionSeconds), GetDelay(options.DelaySeconds));
             return new AudioPlayResult(AudioPlayStatus.Queued, new AudioOneShotHandle(oneShotId));
         }
@@ -41,7 +41,7 @@ public static class FbeAudio
     public static AudioPlayResult PlayRandom(IReadOnlyList<string> resourcePaths,
         AudioPlaybackOptions? options = null)
     {
-        if (resourcePaths is null || resourcePaths.Count == 0)
+        if (resourcePaths.Count == 0)
             return new AudioPlayResult(AudioPlayStatus.InvalidPath);
 
         return PlayOneShot(resourcePaths[Random.Shared.Next(resourcePaths.Count)], options);
@@ -63,8 +63,8 @@ public static class FbeAudio
                 ? $"{resourcePath}:{Guid.NewGuid():N}"
                 : options.LoopKey.Trim();
             var loopId = Guid.NewGuid().ToString("N");
-            host.PlayLoopDeferred(loopKey, loopId, CreateLoopStream(stream), GetFinalVolume(options.Volume), options.Pitch,
-                options.RestartIfAlreadyPlaying);
+            host.PlayLoopDeferred(loopKey, loopId, CreateLoopStream(stream), options.Volume, options.VolumeChannel,
+                options.Pitch, options.RestartIfAlreadyPlaying);
             return new AudioLoopHandle(loopKey, loopId);
         }
         catch (Exception ex)
@@ -219,11 +219,21 @@ public static class FbeAudio
         return loopStream;
     }
 
-    private static float GetFinalVolume(float relativeVolume)
+    internal static AudioVolumeSettings GetVolumeSettings()
     {
         var settings = SaveManager.Instance.SettingsSave;
+        return new AudioVolumeSettings(
+            settings.VolumeMaster,
+            settings.VolumeSfx,
+            settings.VolumeBgm,
+            settings.VolumeAmbience);
+    }
+
+    internal static float GetFinalVolume(float relativeVolume, AudioVolumeChannel volumeChannel,
+        AudioVolumeSettings settings)
+    {
         return Math.Clamp(relativeVolume, 0f, 4f) *
-               Math.Clamp(settings.VolumeMaster * settings.VolumeSfx, 0f, 1f);
+               Math.Clamp(settings.Master * settings.GetChannelVolume(volumeChannel), 0f, 1f);
     }
 
     private static float GetStartPosition(float startPositionSeconds)
@@ -235,6 +245,30 @@ public static class FbeAudio
     {
         return float.IsFinite(delaySeconds) ? Math.Max(delaySeconds, 0f) : 0f;
     }
+}
+
+internal readonly record struct AudioVolumeSettings(float Master, float Sfx, float Bgm, float Ambience)
+{
+    public float GetChannelVolume(AudioVolumeChannel volumeChannel)
+    {
+        return volumeChannel switch
+        {
+            AudioVolumeChannel.Bgm => Bgm,
+            AudioVolumeChannel.Ambience => Ambience,
+            _ => Sfx,
+        };
+    }
+}
+
+/// <summary>
+/// Selects the original game's non-master volume control applied to an imported audio stream.
+/// The master-volume setting always applies in addition to the selected channel.
+/// </summary>
+public enum AudioVolumeChannel
+{
+    Sfx,
+    Bgm,
+    Ambience,
 }
 
 public enum AudioPlayStatus
@@ -275,6 +309,12 @@ public class AudioPlaybackOptions
 {
     public float Volume { get; init; } = 1f;
     public float Pitch { get; init; } = 1f;
+
+    /// <summary>
+    /// The original game's volume control that affects this audio. Defaults to SFX for backwards compatibility.
+    /// The master-volume setting always applies as well.
+    /// </summary>
+    public AudioVolumeChannel VolumeChannel { get; init; } = AudioVolumeChannel.Sfx;
 
     /// <summary>
     /// The position, in seconds, at which one-shot playback begins. Negative and non-finite values start at 0.
@@ -360,18 +400,39 @@ internal partial class FbeAudioHost : Node
 {
     private static readonly StringName SfxBus = new("SFX");
     private readonly Dictionary<string, LoopPlayer> _loopPlayers = new();
-    private readonly Dictionary<string, AudioStreamPlayer> _oneShotPlayers = new();
+    private readonly Dictionary<string, OneShotPlayer> _oneShotPlayers = new();
+    private AudioVolumeSettings _lastVolumeSettings;
+    private bool _hasVolumeSettings;
 
-    public void PlayOneShotDeferred(string oneShotId, AudioStream stream, float volume, float pitch, float startPosition,
-        float delay)
+    public void PlayOneShotDeferred(string oneShotId, AudioStream stream, float relativeVolume,
+        AudioVolumeChannel volumeChannel, float pitch, float startPosition, float delay)
     {
-        CallDeferred(nameof(PlayOneShot), oneShotId, stream, volume, pitch, startPosition, delay);
+        CallDeferred(nameof(PlayOneShot), oneShotId, stream, relativeVolume, (int)volumeChannel, pitch,
+            startPosition, delay);
     }
 
-    public void PlayLoopDeferred(string loopKey, string loopId, AudioStream stream, float volume, float pitch,
-        bool restartIfAlreadyPlaying)
+    public void PlayLoopDeferred(string loopKey, string loopId, AudioStream stream, float relativeVolume,
+        AudioVolumeChannel volumeChannel, float pitch, bool restartIfAlreadyPlaying)
     {
-        CallDeferred(nameof(PlayLoop), loopKey, loopId, stream, volume, pitch, restartIfAlreadyPlaying);
+        CallDeferred(nameof(PlayLoop), loopKey, loopId, stream, relativeVolume, (int)volumeChannel, pitch,
+            restartIfAlreadyPlaying);
+    }
+
+    public override void _Process(double delta)
+    {
+        if (_loopPlayers.Count == 0 && _oneShotPlayers.Count == 0)
+            return;
+
+        var currentVolumeSettings = FbeAudio.GetVolumeSettings();
+        if (_hasVolumeSettings && currentVolumeSettings == _lastVolumeSettings)
+            return;
+
+        _lastVolumeSettings = currentVolumeSettings;
+        _hasVolumeSettings = true;
+        foreach (var loop in _loopPlayers.Values)
+            ApplyVolume(loop.Player, loop.RelativeVolume, loop.VolumeChannel, currentVolumeSettings);
+        foreach (var oneShot in _oneShotPlayers.Values)
+            ApplyVolume(oneShot.Player, oneShot.RelativeVolume, oneShot.VolumeChannel, currentVolumeSettings);
     }
 
     public void StopLoopDeferred(string loopKey)
@@ -404,16 +465,17 @@ internal partial class FbeAudioHost : Node
                loop.Player.Playing;
     }
 
-    public void PlayOneShot(string oneShotId, AudioStream stream, float volume, float pitch, float startPosition,
-        float delay)
+    public void PlayOneShot(string oneShotId, AudioStream stream, float relativeVolume, int volumeChannel,
+        float pitch, float startPosition, float delay)
     {
         try
         {
             if (!GodotObject.IsInstanceValid(stream))
                 return;
 
-            var player = CreatePlayer(stream, volume, pitch);
-            _oneShotPlayers[oneShotId] = player;
+            var parsedVolumeChannel = (AudioVolumeChannel)volumeChannel;
+            var player = CreatePlayer(stream, relativeVolume, parsedVolumeChannel, pitch);
+            _oneShotPlayers[oneShotId] = new OneShotPlayer(player, relativeVolume, parsedVolumeChannel);
             AddChild(player);
             player.Finished += () => ReleaseOneShot(oneShotId, false);
             if (delay > 0f)
@@ -432,8 +494,8 @@ internal partial class FbeAudioHost : Node
         }
     }
 
-    public void PlayLoop(string loopKey, string loopId, AudioStream stream, float volume, float pitch,
-        bool restartIfAlreadyPlaying)
+    public void PlayLoop(string loopKey, string loopId, AudioStream stream, float relativeVolume, int volumeChannel,
+        float pitch, bool restartIfAlreadyPlaying)
     {
         try
         {
@@ -454,8 +516,9 @@ internal partial class FbeAudioHost : Node
                 _loopPlayers.Remove(loopKey);
             }
 
-            var player = CreatePlayer(stream, volume, pitch);
-            _loopPlayers[loopKey] = new LoopPlayer(loopId, player);
+            var parsedVolumeChannel = (AudioVolumeChannel)volumeChannel;
+            var player = CreatePlayer(stream, relativeVolume, parsedVolumeChannel, pitch);
+            _loopPlayers[loopKey] = new LoopPlayer(loopId, player, relativeVolume, parsedVolumeChannel);
             AddChild(player);
             player.Play();
 
@@ -493,8 +556,10 @@ internal partial class FbeAudioHost : Node
 
     private void StartOneShot(string oneShotId, float startPosition)
     {
-        if (!_oneShotPlayers.TryGetValue(oneShotId, out var player))
+        if (!_oneShotPlayers.TryGetValue(oneShotId, out var oneShot))
             return;
+
+        var player = oneShot.Player;
 
         if (!GodotObject.IsInstanceValid(player))
         {
@@ -509,8 +574,10 @@ internal partial class FbeAudioHost : Node
 
     private void ReleaseOneShot(string oneShotId, bool stop)
     {
-        if (!_oneShotPlayers.Remove(oneShotId, out var player) || !GodotObject.IsInstanceValid(player))
+        if (!_oneShotPlayers.Remove(oneShotId, out var oneShot) || !GodotObject.IsInstanceValid(oneShot.Player))
             return;
+
+        var player = oneShot.Player;
 
         if (stop && player.Playing)
             player.Stop();
@@ -518,16 +585,29 @@ internal partial class FbeAudioHost : Node
         player.QueueFree();
     }
 
-    private static AudioStreamPlayer CreatePlayer(AudioStream stream, float volume, float pitch)
+    private static AudioStreamPlayer CreatePlayer(AudioStream stream, float relativeVolume,
+        AudioVolumeChannel volumeChannel, float pitch)
     {
-        return new AudioStreamPlayer
+        var player = new AudioStreamPlayer
         {
             Stream = stream,
-            VolumeDb = volume <= 0f ? -80f : Mathf.LinearToDb(volume),
             PitchScale = pitch,
             Bus = SfxBus,
         };
+        ApplyVolume(player, relativeVolume, volumeChannel, FbeAudio.GetVolumeSettings());
+        return player;
     }
 
-    private sealed record LoopPlayer(string Id, AudioStreamPlayer Player);
+    private static void ApplyVolume(AudioStreamPlayer player, float relativeVolume, AudioVolumeChannel volumeChannel,
+        AudioVolumeSettings volumeSettings)
+    {
+        var finalVolume = FbeAudio.GetFinalVolume(relativeVolume, volumeChannel, volumeSettings);
+        player.VolumeDb = finalVolume <= 0f ? -80f : Mathf.LinearToDb(finalVolume);
+    }
+
+    private sealed record LoopPlayer(string Id, AudioStreamPlayer Player, float RelativeVolume,
+        AudioVolumeChannel VolumeChannel);
+
+    private sealed record OneShotPlayer(AudioStreamPlayer Player, float RelativeVolume,
+        AudioVolumeChannel VolumeChannel);
 }

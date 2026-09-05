@@ -46,7 +46,7 @@ public override IEnumerable<CardKeyword> CanonicalKeywords =>
 
 ## 音频播放
 
-`FbeAudio` 会通过游戏的 SFX 音量设置播放导入到 Godot 的音频资源。资源路径必须使用 `res://` 或 `user://`。
+`FbeAudio` 会通过原版的音效、背景音乐或环境音音量设置播放导入到 Godot 的音频资源；主音量始终同时生效。`VolumeChannel` 默认是 `Sfx`，正在播放的音频会随相应滑块实时更新音量。资源路径必须使用 `res://` 或 `user://`。
 
 ```csharp
 FbeAudio.PlayOneShot("res://MyMod/audio/hit.ogg");
@@ -77,10 +77,17 @@ FbeAudio.PlayRandom(
 ```csharp
 using var ambience = FbeAudio.PlayLoop(
     "res://MyMod/audio/ambience.ogg",
-    new AudioLoopOptions { LoopKey = "my_mod.ambience", Volume = 0.5f });
+    new AudioLoopOptions
+    {
+        LoopKey = "my_mod.ambience",
+        Volume = 0.5f,
+        VolumeChannel = AudioVolumeChannel.Ambience,
+    });
 
 // 或：FbeAudio.StopLoop("my_mod.ambience");
 ```
+
+背景音乐可使用 `VolumeChannel = AudioVolumeChannel.Bgm`；一次性播放同样支持这两个通道。
 
 ## 悬浮提示中的卡牌轮播
 
