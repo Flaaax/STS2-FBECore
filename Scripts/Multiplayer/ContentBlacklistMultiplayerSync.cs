@@ -1,4 +1,5 @@
 using System.Text.Json;
+using Godot;
 using FBECore.Scripts.ContentBlacklist;
 using MegaCrit.Sts2.Core.Multiplayer;
 using MegaCrit.Sts2.Core.Multiplayer.Game;
@@ -22,6 +23,9 @@ internal static class ContentBlacklistMultiplayerSync
 	private static readonly Dictionary<ulong, string> RejectedAcknowledgements = [];
 
 	private static INetGameService? _hostNetService;
+	private static INetGameService? _sessionNetService;
+	private static Action? _resumeRunStart;
+	private static bool _waitingForConfirmation;
 	private static string? _hostSessionKey;
 	private static string? _localSessionKey;
 	private static ContentBlacklistSessionSnapshot? _currentSnapshot;
@@ -34,7 +38,8 @@ internal static class ContentBlacklistMultiplayerSync
 		Deserialize: DeserializeSnapshot,
 		Handle: HandleSnapshot,
 		LocationTargeted: false,
-		ShouldBuffer: true,
+		// 黑名单属于大厅控制面；开局后的消息缓冲不能延迟其确认。
+		ShouldBuffer: false,
 		FailurePolicy: RitsuLibSidecarSyncFailurePolicy.Required,
 		BroadcastScope: RitsuLibSidecarSyncBroadcastScope.AllConnectedPeers,
 		DispatchLocalOnBroadcast: false,
@@ -47,7 +52,8 @@ internal static class ContentBlacklistMultiplayerSync
 		Deserialize: DeserializeAcknowledgement,
 		Handle: HandleAcknowledgement,
 		LocationTargeted: false,
-		ShouldBuffer: true,
+		// ACK 必须立即返回房主，不能等待局内消息缓冲区释放。
+		ShouldBuffer: false,
 		FailurePolicy: RitsuLibSidecarSyncFailurePolicy.Required,
 		BroadcastScope: RitsuLibSidecarSyncBroadcastScope.AllConnectedPeers,
 		DispatchLocalOnBroadcast: false,
@@ -58,6 +64,69 @@ internal static class ContentBlacklistMultiplayerSync
 		RitsuLibSidecarSyncMessages.Register(SnapshotDescriptor);
 		RitsuLibSidecarSyncMessages.Register(AcknowledgementDescriptor);
 		ContentBlacklistRegistry.LocalPolicyChanged += NotifyLocalPolicyChanged;
+		// Sidecar 的消息上下文从 RunManager 取连接，大厅阶段可能为空。
+		// 会话绑定事件直接提供大厅使用的真实连接，收包校验与回复都使用它。
+		RitsuLibSidecarSessionManager.SessionBound += session =>
+		{
+			// 读档流程会为同一次逻辑联机先后构造多个网络服务对象。
+			// 这里仅更新收发通道；清理权威快照只能由真实离开会话的路径完成。
+			ObserveSessionTransport(session.NetService);
+		};
+		RitsuLibSidecarSessionManager.SessionUnbound += _ => EndSession();
+	}
+
+	internal static void WaitForRunStart(Action resume)
+	{
+		lock (Gate)
+		{
+			if (!_waitingForConfirmation)
+				return;
+			_resumeRunStart = resume;
+		}
+		ScheduleRunStartIfConfirmed();
+	}
+
+	internal static void CancelPendingRunStart()
+	{
+		lock (Gate)
+			_resumeRunStart = null;
+	}
+
+	private static void ScheduleRunStartIfConfirmed()
+	{
+		Action? resume;
+		INetGameService? service;
+		lock (Gate)
+		{
+			if (_resumeRunStart is null || _currentSnapshot is null ||
+			    PendingAcknowledgements.Count != 0 || RejectedAcknowledgements.Count != 0)
+				return;
+			resume = _resumeRunStart;
+			service = _sessionNetService;
+		}
+		// 收包回调不直接操作大厅；回到主线程后重新检查连接和玩家准备状态。
+		Callable.From(() =>
+		{
+			lock (Gate)
+			{
+				if (_resumeRunStart != resume || service?.IsConnected != true ||
+				    PendingAcknowledgements.Count != 0 ||
+				    RejectedAcknowledgements.Count != 0)
+					return;
+				_resumeRunStart = null;
+			}
+			try { resume(); }
+			catch (Exception exception)
+			{
+				ContentBlacklistDiagnostics.Error("Failed to resume lobby after blacklist confirmation.", exception);
+			}
+		}).CallDeferred();
+	}
+
+	private static INetGameService? ResolveSessionService(INetGameService? contextService)
+	{
+		lock (Gate)
+			return _sessionNetService ?? contextService;
 	}
 
 	internal static void OnClientJoined(INetGameService netService, ulong peerNetId)
@@ -67,18 +136,30 @@ internal static class ContentBlacklistMultiplayerSync
 
 		ObserveHost(netService);
 		SnapshotMessage message;
+		var requiresConfirmation = false;
 		lock (Gate)
 		{
 			message = EnsureCurrentSnapshotUnsafe();
-			PendingAcknowledgements.Add(peerNetId);
+			// 已经进入运行中的玩家只需补发快照，不能重新加入开局门禁。
+			requiresConfirmation = !_frozen;
+			if (requiresConfirmation)
+				PendingAcknowledgements.Add(peerNetId);
 			RejectedAcknowledgements.Remove(peerNetId);
 		}
 
 		if (!RitsuLibSidecarSyncMessages.SendToPeer(netService, peerNetId, SnapshotDescriptor, message))
 		{
+			if (requiresConfirmation)
+			{
+				lock (Gate)
+				{
+					PendingAcknowledgements.Remove(peerNetId);
+					RejectedAcknowledgements[peerNetId] = "snapshot_send_failed";
+				}
+			}
 			ContentBlacklistDiagnostics.WarnThrottled(
 				$"sync-send-peer:{peerNetId}",
-				$"Could not send content-blacklist snapshot to peer {peerNetId}; run start remains blocked.");
+				$"Could not send content-blacklist snapshot to peer {peerNetId}; the failure is recorded and run start remains blocked.");
 		}
 	}
 
@@ -89,6 +170,7 @@ internal static class ContentBlacklistMultiplayerSync
 			PendingAcknowledgements.Remove(peerNetId);
 			RejectedAcknowledgements.Remove(peerNetId);
 		}
+		ScheduleRunStartIfConfirmed();
 	}
 
 	internal static void SendCurrentSnapshotToRejoiningPeer(ulong peerNetId)
@@ -97,43 +179,58 @@ internal static class ContentBlacklistMultiplayerSync
 		if (netService is not NetHostGameService)
 			return;
 
-		OnClientJoined(netService, peerNetId);
+		SnapshotMessage? message;
+		lock (Gate)
+		{
+			message = _currentSnapshot is null || string.IsNullOrWhiteSpace(_hostSessionKey)
+				? null
+				: new SnapshotMessage(CurrentProtocolVersion, _hostSessionKey, _currentSnapshot);
+		}
+
+		if (message is null)
+		{
+			ContentBlacklistDiagnostics.WarnThrottled(
+				$"sync-rejoin-without-snapshot:{peerNetId}",
+				$"Could not send a content-blacklist snapshot to rejoining peer {peerNetId}: no running-session snapshot exists.");
+			return;
+		}
+
+		if (!RitsuLibSidecarSyncMessages.SendToPeer(netService, peerNetId, SnapshotDescriptor, message))
+			ContentBlacklistDiagnostics.WarnThrottled(
+				$"sync-rejoin-send:{peerNetId}",
+				$"Could not send the running-session content-blacklist snapshot to rejoining peer {peerNetId}.");
 	}
 
 	internal static bool TryAllowRunStart(INetGameService netService)
 	{
-		if (!ContentBlacklistRegistry.HasHostSynchronizedTargets || netService is not NetHostGameService host)
+		if (!ContentBlacklistRegistry.HasHostSynchronizedTargets || netService is not NetHostGameService)
 			return true;
 
 		ObserveHost(netService);
-		SnapshotMessage? messageToBroadcast = null;
 		lock (Gate)
 		{
+			_waitingForConfirmation = false;
 			if (_frozen)
 				return true;
-
-			if (_currentSnapshot is null)
-				messageToBroadcast = CreateNextSnapshotUnsafe(host);
-			else if (PendingAcknowledgements.Count > 0)
-			messageToBroadcast = new SnapshotMessage(CurrentProtocolVersion, _hostSessionKey!, _currentSnapshot);
 		}
 
-		if (messageToBroadcast is not null &&
-		    !RitsuLibSidecarSyncMessages.Broadcast(netService, SnapshotDescriptor, messageToBroadcast))
+		// 快照必须在玩家加入大厅时完成分发；此处只校验既有确认，不能把最终开局调用变成首次同步入口。
+		ContentBlacklistSessionSnapshot? snapshot;
+		lock (Gate)
+			snapshot = _currentSnapshot;
+		if (snapshot is null)
 		{
 			ContentBlacklistDiagnostics.WarnThrottled(
-				"sync-broadcast-before-start",
-				"Could not broadcast the content-blacklist snapshot before run start; run start remains blocked.");
+				"sync-missing-before-start",
+				"No content-blacklist snapshot was dispatched while the lobby was forming; run start remains blocked.");
 			return false;
 		}
 
-		ContentBlacklistSessionSnapshot snapshot;
 		string sessionKey;
 		string? rejection;
 		var pendingCount = 0;
 		lock (Gate)
 		{
-			snapshot = _currentSnapshot!;
 			sessionKey = _hostSessionKey!;
 			rejection = RejectedAcknowledgements.Count == 0
 				? null
@@ -151,6 +248,8 @@ internal static class ContentBlacklistMultiplayerSync
 
 		if (pendingCount > 0)
 		{
+			lock (Gate)
+				_waitingForConfirmation = true;
 			ContentBlacklistDiagnostics.WarnThrottled(
 				$"sync-pending:{snapshot.Revision}",
 				$"Waiting for {pendingCount} peer(s) to confirm content-blacklist snapshot revision {snapshot.Revision}; run start remains blocked.");
@@ -179,6 +278,9 @@ internal static class ContentBlacklistMultiplayerSync
 		{
 			sessionKey = _hostSessionKey ?? _localSessionKey;
 			_hostNetService = null;
+			_sessionNetService = null;
+			_resumeRunStart = null;
+			_waitingForConfirmation = false;
 			_hostSessionKey = null;
 			_localSessionKey = null;
 			_currentSnapshot = null;
@@ -219,8 +321,19 @@ internal static class ContentBlacklistMultiplayerSync
 		if (netService is not NetHostGameService)
 			return;
 
+		ObserveSessionTransport(netService);
+	}
+
+	/// <summary>
+	/// 更新当前用于 Sidecar 收发的服务，不改变逻辑联机会话和已应用的权威快照。
+	/// </summary>
+	private static void ObserveSessionTransport(INetGameService netService)
+	{
 		lock (Gate)
-			_hostNetService = netService;
+		{
+			_sessionNetService = netService;
+			_hostNetService = netService is NetHostGameService ? netService : null;
+		}
 	}
 
 	private static void PublishNextSnapshot(INetGameService netService, string reason)
@@ -265,11 +378,16 @@ internal static class ContentBlacklistMultiplayerSync
 	private static Task HandleSnapshot(RitsuLibSidecarSyncMessageContext<SnapshotMessage> context)
 	{
 		var message = context.Message;
-		if (context.NetService is not NetClientGameService client || context.SenderNetId != client.HostNetId)
+		var netService = ResolveSessionService(context.NetService);
+		// 既核对接收方向，也核对真实连接上的房主 ID，不能仅凭消息自报身份。
+		if (context.IsHostIngest || netService is not NetClientGameService client ||
+		    !client.IsConnected || context.SenderNetId != client.HostNetId)
 		{
 			ContentBlacklistDiagnostics.WarnThrottled(
 				$"sync-untrusted-snapshot:{context.SenderNetId}",
-				$"Rejected content-blacklist snapshot from non-host peer {context.SenderNetId}.");
+				$"Rejected content-blacklist snapshot from peer {context.SenderNetId} " +
+				$"(hostIngest={context.IsHostIngest}, contextType={context.NetService?.Type.ToString() ?? "null"}, " +
+				$"sessionType={netService?.Type.ToString() ?? "null"}).");
 			return Task.CompletedTask;
 		}
 
@@ -288,6 +406,14 @@ internal static class ContentBlacklistMultiplayerSync
 			{
 				lock (Gate)
 					_localSessionKey = message.SessionKey;
+				ContentBlacklistDiagnostics.Info(
+					$"Accepted host content-blacklist snapshot revision {message.Snapshot.Revision}; sending acknowledgement.");
+			}
+			else
+			{
+				ContentBlacklistDiagnostics.WarnThrottled(
+					$"sync-snapshot-rejected:{message.Snapshot.Revision}:{reason}",
+					$"Rejected host content-blacklist snapshot revision {message.Snapshot.Revision}: {reason}.");
 			}
 		}
 		catch (Exception exception)
@@ -299,14 +425,19 @@ internal static class ContentBlacklistMultiplayerSync
 		var acknowledgement = new AcknowledgementMessage(
 			CurrentProtocolVersion,
 			message.SessionKey,
-			message.Snapshot.Revision,
+			message.Snapshot?.Revision ?? -1,
 			accepted,
 			reason);
-		if (!RitsuLibSidecarSyncMessages.SendToHost(context.NetService, AcknowledgementDescriptor, acknowledgement))
+		if (!RitsuLibSidecarSyncMessages.SendToHost(netService, AcknowledgementDescriptor, acknowledgement))
 		{
 			ContentBlacklistDiagnostics.WarnThrottled(
-				$"sync-ack-send:{message.Snapshot.Revision}",
-				$"Could not acknowledge content-blacklist snapshot revision {message.Snapshot.Revision} to the host.");
+				$"sync-ack-send:{acknowledgement.Revision}",
+				$"Could not acknowledge content-blacklist snapshot revision {acknowledgement.Revision} to the host.");
+		}
+		else
+		{
+			ContentBlacklistDiagnostics.Info(
+				$"Sent content-blacklist acknowledgement for snapshot revision {acknowledgement.Revision} (accepted={accepted}).");
 		}
 
 		return Task.CompletedTask;
@@ -314,8 +445,14 @@ internal static class ContentBlacklistMultiplayerSync
 
 	private static Task HandleAcknowledgement(RitsuLibSidecarSyncMessageContext<AcknowledgementMessage> context)
 	{
-		if (context.NetService is not NetHostGameService host || context.SenderNetId == host.NetId)
+		// PendingAcknowledgements 只会在原版大厅已接受该玩家后写入。
+		// 读档大厅会在确认包往返期间替换网络服务对象，因此不能再用易变的
+		// ConnectedPeers/服务实例作为第二套身份依据，否则会静默丢弃合法确认。
+		if (!context.IsHostIngest)
+		{
+			LogIgnoredAcknowledgement(context, "received_on_non_host");
 			return Task.CompletedTask;
+		}
 
 		var message = context.Message;
 		if (!IsValidAcknowledgement(message))
@@ -328,11 +465,23 @@ internal static class ContentBlacklistMultiplayerSync
 
 		lock (Gate)
 		{
-			if (_hostSessionKey != message.SessionKey || _currentSnapshot?.Revision != message.Revision)
+			if (_hostSessionKey != message.SessionKey)
+			{
+				LogIgnoredAcknowledgement(context, "session_key_mismatch");
 				return Task.CompletedTask;
+			}
+
+			if (_currentSnapshot?.Revision != message.Revision)
+			{
+				LogIgnoredAcknowledgement(context, "revision_mismatch");
+				return Task.CompletedTask;
+			}
 
 			if (!PendingAcknowledgements.Contains(context.SenderNetId))
+			{
+				LogIgnoredAcknowledgement(context, "sender_not_pending");
 				return Task.CompletedTask;
+			}
 
 			if (message.ProtocolVersion != CurrentProtocolVersion)
 			{
@@ -344,16 +493,32 @@ internal static class ContentBlacklistMultiplayerSync
 			{
 				PendingAcknowledgements.Remove(context.SenderNetId);
 				RejectedAcknowledgements.Remove(context.SenderNetId);
+				ContentBlacklistDiagnostics.Info(
+					$"Peer {context.SenderNetId} acknowledged content-blacklist snapshot revision {message.Revision}.");
 			}
 			else
 			{
 				RejectedAcknowledgements[context.SenderNetId] = string.IsNullOrWhiteSpace(message.Reason)
 					? "rejected"
 					: message.Reason;
+				ContentBlacklistDiagnostics.WarnThrottled(
+					$"sync-peer-rejected:{context.SenderNetId}:{message.Revision}",
+					$"Peer {context.SenderNetId} rejected content-blacklist snapshot revision {message.Revision}: " +
+					$"{RejectedAcknowledgements[context.SenderNetId]}.");
 			}
 		}
 
+		ScheduleRunStartIfConfirmed();
 		return Task.CompletedTask;
+	}
+
+	private static void LogIgnoredAcknowledgement(
+		RitsuLibSidecarSyncMessageContext<AcknowledgementMessage> context,
+		string reason)
+	{
+		ContentBlacklistDiagnostics.WarnThrottled(
+			$"sync-ignored-ack:{context.SenderNetId}:{reason}",
+			$"Ignored content-blacklist acknowledgement from peer {context.SenderNetId}: {reason}.");
 	}
 
 	private static SnapshotMessage DeserializeSnapshot(ReadOnlySpan<byte> bytes)

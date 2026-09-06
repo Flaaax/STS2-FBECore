@@ -1,4 +1,5 @@
 using FBECore.Scripts.Multiplayer;
+using HarmonyLib;
 using MegaCrit.Sts2.Core.Entities.Multiplayer;
 using MegaCrit.Sts2.Core.Models;
 using MegaCrit.Sts2.Core.Multiplayer;
@@ -25,7 +26,14 @@ internal sealed class ContentBlacklistStartRunGatePatch : IPatchMethod
 
 	public static bool Prefix(StartRunLobby __instance)
 	{
-		return ContentBlacklistMultiplayerSync.TryAllowRunStart(__instance.NetService);
+		if (ContentBlacklistMultiplayerSync.TryAllowRunStart(__instance.NetService))
+			return true;
+		ContentBlacklistMultiplayerSync.WaitForRunStart(() =>
+		{
+			// 重新走原版准备检查，玩家取消准备后不能强行开局。
+			AccessTools.Method(typeof(StartRunLobby), "BeginRunForAllPlayersIfAllReady").Invoke(__instance, null);
+		});
+		return false;
 	}
 }
 
@@ -52,6 +60,10 @@ internal sealed class ContentBlacklistLoadRunGatePatch : IPatchMethod
 			return true;
 
 		__result = Task.CompletedTask;
+		ContentBlacklistMultiplayerSync.WaitForRunStart(() =>
+		{
+			AccessTools.Method(typeof(LoadRunLobby), "BeginRunForAllPlayersIfAllReady").Invoke(__instance, null);
+		});
 		return false;
 	}
 }
@@ -117,9 +129,16 @@ internal sealed class ContentBlacklistRunLobbyRejoinPatch : IPatchMethod
 			[typeof(ClientRejoinRequestMessage), typeof(ulong)]),
 	];
 
-	public static void Prefix(ulong senderId)
+	public static void Postfix(RunLobby __instance, ulong senderId)
 	{
-		ContentBlacklistMultiplayerSync.SendCurrentSnapshotToRejoiningPeer(senderId);
+		// 原版处理完成后才确认该玩家确实被允许重连，避免向无资格连接泄露会话配置。
+		// 0.107 为 ConnectedPlayerIds，较新版本重命名为 PlayerIds。
+#if STS2_Stable
+		if (__instance.ConnectedPlayerIds.Contains(senderId))
+#else
+		if (__instance.PlayerIds.Contains(senderId))
+#endif
+			ContentBlacklistMultiplayerSync.SendCurrentSnapshotToRejoiningPeer(senderId);
 	}
 }
 
@@ -135,6 +154,26 @@ internal sealed class ContentBlacklistStartLobbyDisconnectPatch : IPatchMethod
 	public static ModPatchTarget[] GetTargets() =>
 	[
 		new(typeof(StartRunLobby), "OnDisconnectedFromClientAsHost", [typeof(ulong), typeof(NetErrorInfo)]),
+	];
+
+	public static void Prefix(ulong playerId)
+	{
+		ContentBlacklistMultiplayerSync.OnClientDisconnected(playerId);
+	}
+}
+
+/// <summary>
+/// 读档大厅的客户端若在确认前断开，也必须移除其待确认状态。
+/// </summary>
+internal sealed class ContentBlacklistLoadLobbyDisconnectPatch : IPatchMethod
+{
+	public static string PatchId => "fbe_core_content_blacklist_load_lobby_disconnect";
+	public static string Description => "Remove disconnected peers from load-run content-blacklist acknowledgements";
+	public static bool IsCritical => false;
+
+	public static ModPatchTarget[] GetTargets() =>
+	[
+		new(typeof(LoadRunLobby), "OnDisconnectedFromClientAsHost", [typeof(ulong), typeof(NetErrorInfo)]),
 	];
 
 	public static void Prefix(ulong playerId)
@@ -160,6 +199,7 @@ internal sealed class ContentBlacklistLobbyCleanupPatch : IPatchMethod
 
 	public static void Postfix(bool disconnectSession)
 	{
+		ContentBlacklistMultiplayerSync.CancelPendingRunStart();
 		if (disconnectSession)
 			ContentBlacklistMultiplayerSync.EndSession();
 	}

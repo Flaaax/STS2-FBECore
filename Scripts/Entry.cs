@@ -45,6 +45,7 @@ public static class Entry
         Patcher.RegisterPatch<ContentBlacklistLoadLobbyJoinPatch>();
         Patcher.RegisterPatch<ContentBlacklistRunLobbyRejoinPatch>();
         Patcher.RegisterPatch<ContentBlacklistStartLobbyDisconnectPatch>();
+        Patcher.RegisterPatch<ContentBlacklistLoadLobbyDisconnectPatch>();
         Patcher.RegisterPatch<ContentBlacklistLobbyCleanupPatch>();
         Patcher.RegisterPatch<ContentBlacklistRunCleanupPatch>();
         if (EnableRelicInventoryFlashScalePatch)
