@@ -8,6 +8,7 @@ using STS2RitsuLib.Interop;
 using STS2RitsuLib.Patching.Core;
 using FBECore.Scripts.Multiplayer;
 using FBECore.Scripts.Patches;
+using FBECore.Scripts.Patches.ContentBlacklist;
 
 namespace FBECore.Scripts;
 
@@ -30,9 +31,22 @@ public static class Entry
         RitsuLibFramework.EnsureGodotScriptsRegistered(assembly, Log);
         ModTypeDiscoveryHub.RegisterModAssembly(ModId, assembly);
         AuthoritativeCardCandidateSync.Register();
+        ContentBlacklistMultiplayerSync.Register();
 
         Patcher.RegisterPatch<FleetingDescriptionPatch>();
         Patcher.RegisterPatch<CardCarouselPreviewPatch>();
+        Patcher.RegisterPatch<ContentBlacklistCardPoolPatch>();
+        Patcher.RegisterPatch<ContentBlacklistRelicPoolPatch>();
+        Patcher.RegisterPatch<ContentBlacklistPotionPoolPatch>();
+        Patcher.RegisterPatch<ContentBlacklistActRoomPatch>();
+        Patcher.RegisterPatch<ContentBlacklistStartRunGatePatch>();
+        Patcher.RegisterPatch<ContentBlacklistLoadRunGatePatch>();
+        Patcher.RegisterPatch<ContentBlacklistStartLobbyJoinPatch>();
+        Patcher.RegisterPatch<ContentBlacklistLoadLobbyJoinPatch>();
+        Patcher.RegisterPatch<ContentBlacklistRunLobbyRejoinPatch>();
+        Patcher.RegisterPatch<ContentBlacklistStartLobbyDisconnectPatch>();
+        Patcher.RegisterPatch<ContentBlacklistLobbyCleanupPatch>();
+        Patcher.RegisterPatch<ContentBlacklistRunCleanupPatch>();
         if (EnableRelicInventoryFlashScalePatch)
             Patcher.RegisterPatch<RelicInventoryFlashScalePatch>();
         Patcher.PatchAll();

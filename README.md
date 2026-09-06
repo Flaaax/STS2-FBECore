@@ -127,3 +127,32 @@ var candidates = await AuthoritativeCardCandidateSync.GetCandidates(
 ```
 
 `FeatureId` 应为稳定且全局唯一的标识；`ActionId`、来源实例、调用序号和地点也必须在各端一致。单人和回放模式下会直接在本地生成候选。
+
+## 内容黑名单
+
+`ContentBlacklistRegistry` 用于让模组以热配置控制**自然生成**的卡牌、遗物、药水、事件、先古之民和遭遇战。先登记该模组拥有的内容目录，再按来源整体替换禁用项；多个来源采用并集语义，只要任一来源禁用，内容即不会进入已覆盖的自然生成池。
+
+```csharp
+using FBECore.Scripts.ContentBlacklist;
+
+ContentBlacklistRegistry.RegisterCatalog("MyMod",
+[
+    new(ContentBlacklistKind.Card, "MY_CARD"),
+    new(ContentBlacklistKind.Relic, "MY_RELIC"),
+]);
+
+// 只需登记一次；之后由 FBECore 自动负责房主权威同步。
+ContentBlacklistRegistry.EnableHostAuthoritativeSync("MyMod");
+
+ContentBlacklistRegistry.ReplaceContribution(new(
+    "MyMod",
+    new ContentBlacklistSource("MyMod", "settings"),
+    Revision: 1,
+    DisabledContent: [new(ContentBlacklistKind.Card, "MY_CARD")]));
+```
+
+版本号必须对同一来源单调递增；`ClearContribution` 只移除一个来源，`ClearAllContributionsFrom` 只移除该来源模组的贡献。
+
+调用 `EnableHostAuthoritativeSync` 后，FBECore 会在联机大厅自动生成“目录指纹 + 最终黑名单”的房主快照、向新加入和重连玩家补发、要求客户端确认，并在确认完成前阻止新局开始。客户端只使用内存中的房主会话覆盖层；离开会话或运行结束后，Core 自动清除覆盖层并恢复其本地配置。运行开始后该快照被冻结：房主随后修改的本地配置会保留到会话结束后才生效，避免运行中出现不同步。
+
+为保证运行安全，若过滤会使章节必需的事件、遭遇、首领或先古之民候选完全为空，核心会保留原结果并输出节流警告；这通常意味着内容目录或配置组合需要修正。
