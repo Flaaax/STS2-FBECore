@@ -37,7 +37,6 @@ internal static class ContentBlacklistMultiplayerSync
 	private static long _waitStartedAt;
 	private static int _sessionGeneration;
 	private static bool _retryTimerActive;
-	private static AcknowledgementMessage? _pendingAcknowledgement;
 	private const long ConfirmationTimeoutMs = 5000;
 
 	private static readonly RitsuLibSidecarSyncMessageDescriptor<SnapshotMessage> SnapshotDescriptor = new(
@@ -72,7 +71,6 @@ internal static class ContentBlacklistMultiplayerSync
 	{
 		RitsuLibSidecarSyncMessages.Register(SnapshotDescriptor);
 		RitsuLibSidecarSyncMessages.Register(AcknowledgementDescriptor);
-		ContentBlacklistRunDecision.Register();
 		ContentBlacklistRegistry.LocalPolicyChanged += NotifyLocalPolicyChanged;
 		// Sidecar 的消息上下文从 RunManager 取连接，大厅阶段可能为空。
 		// 会话绑定事件直接提供大厅使用的真实连接，收包校验与回复都使用它。
@@ -258,22 +256,9 @@ internal static class ContentBlacklistMultiplayerSync
 			return false;
 		}
 
-		try
+		if (!ContentBlacklistRegistry.TryApplyHostAuthoritativeSnapshot(sessionKey, snapshot, out var error))
 		{
-			// 开局前检查最终消息的边界，不能在发送开局消息时才因快照过大而失败。
-			ValidateSnapshotMessage(new SnapshotMessage(CurrentProtocolVersion, sessionKey, snapshot));
-			if (CaptureRunDecision().Length > ContentBlacklistRunDecision.MaxPayloadBytes)
-				throw new InvalidOperationException("Blacklist run decision exceeds maximum payload size.");
-			if (!ContentBlacklistRegistry.TryApplyHostAuthoritativeSnapshot(sessionKey, snapshot, out var error))
-			{
-				EnableFallback($"host_snapshot_invalid:{error}");
-				return true;
-			}
-		}
-		catch (Exception exception)
-		{
-			ContentBlacklistDiagnostics.Error("Could not finalize blacklist snapshot.", exception);
-			EnableFallback("host_snapshot_exception");
+			EnableFallback($"host_snapshot_invalid:{error}");
 			return true;
 		}
 
@@ -300,7 +285,6 @@ internal static class ContentBlacklistMultiplayerSync
 			_frozen = false;
 			_fallback = false;
 			_waitStartedAt = 0;
-			_pendingAcknowledgement = null;
 			_sessionGeneration++;
 			_retryTimerActive = false;
 			PendingAcknowledgements.Clear();
@@ -395,7 +379,6 @@ internal static class ContentBlacklistMultiplayerSync
 	{
 		var message = context.Message;
 		var netService = ResolveSessionService(context.NetService);
-		// 最终开局决定到达后，迟到的大厅快照不能再改变本局策略。
 		lock (Gate)
 			if (_frozen)
 				return Task.CompletedTask;
@@ -448,9 +431,10 @@ internal static class ContentBlacklistMultiplayerSync
 			message.Snapshot?.Revision ?? -1,
 			accepted,
 			reason);
-		lock (Gate)
-			_pendingAcknowledgement = acknowledgement;
-		TrySendAcknowledgement();
+		if (!accepted)
+			EnableFallback($"snapshot_rejected:{reason}");
+		if (!TrySendAcknowledgement(acknowledgement))
+			EnableFallback("acknowledgement_send_failed");
 
 		return Task.CompletedTask;
 	}
@@ -527,7 +511,7 @@ internal static class ContentBlacklistMultiplayerSync
 	// 重试在 Godot 主线程运行；代次校验防止旧大厅的定时回调污染新会话。
 	private static void StartRetryTimer()
 	{
-		if (_retryTimerActive || _frozen || _sessionNetService is not (NetHostGameService or NetClientGameService))
+		if (_retryTimerActive || _frozen || _sessionNetService is not NetHostGameService)
 			return;
 		var tree = NGame.Instance?.GetTree();
 		if (tree is null)
@@ -555,10 +539,7 @@ internal static class ContentBlacklistMultiplayerSync
 		if (_frozen || _sessionNetService?.IsConnected != true)
 			return;
 		if (_sessionNetService is NetClientGameService)
-		{
-			TrySendAcknowledgement();
 			return;
-		}
 		if (_waitingForConfirmation &&
 		    (RejectedAcknowledgements.Count > 0 || (PendingAcknowledgements.Count > 0 &&
 		     System.Environment.TickCount64 - _waitStartedAt >= ConfirmationTimeoutMs)))
@@ -584,23 +565,22 @@ internal static class ContentBlacklistMultiplayerSync
 		}
 	}
 
-	private static void TrySendAcknowledgement()
+	private static bool TrySendAcknowledgement(AcknowledgementMessage acknowledgement)
 	{
-		var acknowledgement = _pendingAcknowledgement;
 		var service = _sessionNetService;
-		if (acknowledgement is null || service is not NetClientGameService || !service.IsConnected)
-			return;
+		if (service is not NetClientGameService || !service.IsConnected)
+			return false;
 		try
 		{
 			if (!RitsuLibSidecarSyncMessages.SendToHost(service, AcknowledgementDescriptor, acknowledgement))
-				return;
-			if (_pendingAcknowledgement == acknowledgement)
-				_pendingAcknowledgement = null;
+				return false;
 			ContentBlacklistDiagnostics.Info($"Sent content-blacklist acknowledgement for snapshot revision {acknowledgement.Revision}.");
+			return true;
 		}
 		catch (Exception exception)
 		{
-			ContentBlacklistDiagnostics.Error("Failed to send blacklist acknowledgement; retaining it for retry.", exception);
+			ContentBlacklistDiagnostics.Error("Failed to send blacklist acknowledgement.", exception);
+			return false;
 		}
 	}
 
@@ -610,7 +590,6 @@ internal static class ContentBlacklistMultiplayerSync
 			return;
 		_fallback = true;
 		_frozen = true;
-		_pendingAcknowledgement = null;
 		PendingAcknowledgements.Clear();
 		RejectedAcknowledgements.Clear();
 		ContentBlacklistRegistry.SetMultiplayerBypass(true);
@@ -631,36 +610,6 @@ internal static class ContentBlacklistMultiplayerSync
 		}).CallDeferred();
 		ScheduleRunStartIfConfirmed();
 	}
-
-	// 最终策略使用原版可靠开局/重连消息传送，不再依赖 Sidecar 的就绪判断。
-	internal static byte[] CaptureRunDecision()
-	{
-		return JsonSerializer.SerializeToUtf8Bytes(new RunDecision(
-			_fallback, _hostSessionKey, _fallback ? null : _currentSnapshot));
-	}
-
-	internal static void ApplyRunDecision(ReadOnlySpan<byte> payload, NetClientGameService client)
-	{
-		ObserveSessionTransport(client);
-		var decision = JsonSerializer.Deserialize<RunDecision>(payload)
-			?? throw new InvalidOperationException("Missing blacklist run decision.");
-		if (decision.Bypass)
-		{
-			EnableFallback("host_decision");
-			return;
-		}
-		if (decision.Snapshot is not null && decision.SessionKey is not null)
-		{
-			ValidateSnapshotMessage(new SnapshotMessage(CurrentProtocolVersion, decision.SessionKey, decision.Snapshot));
-			if (!ContentBlacklistRegistry.TryApplyHostAuthoritativeSnapshot(decision.SessionKey, decision.Snapshot, out var error) && error != "stale_revision")
-				throw new InvalidOperationException($"Invalid final blacklist snapshot: {error}");
-			_localSessionKey = decision.SessionKey;
-		}
-		_frozen = true;
-		_pendingAcknowledgement = null;
-	}
-
-	private sealed record RunDecision(bool Bypass, string? SessionKey, ContentBlacklistSessionSnapshot? Snapshot);
 
 	private static void LogIgnoredAcknowledgement(
 		RitsuLibSidecarSyncMessageContext<AcknowledgementMessage> context,
