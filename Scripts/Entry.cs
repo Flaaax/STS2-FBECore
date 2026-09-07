@@ -9,6 +9,7 @@ using STS2RitsuLib.Patching.Core;
 using FBECore.Scripts.Multiplayer;
 using FBECore.Scripts.Patches;
 using FBECore.Scripts.Patches.ContentBlacklist;
+using FBECore.Scripts.Patches.SettingsPreview;
 
 namespace FBECore.Scripts;
 
@@ -35,6 +36,7 @@ public static class Entry
 
         Patcher.RegisterPatch<FleetingDescriptionPatch>();
         Patcher.RegisterPatch<CardCarouselPreviewPatch>();
+		Patcher.RegisterPatch<ContentSettingsPreviewDiscoveryPatch>();
         Patcher.RegisterPatch<ContentBlacklistCardPoolPatch>();
         Patcher.RegisterPatch<ContentBlacklistRelicPoolPatch>();
         Patcher.RegisterPatch<ContentBlacklistPotionPoolPatch>();

@@ -29,7 +29,11 @@ internal sealed class CardCarouselPreviewPatch : IPatchMethod
 			[typeof(Control), typeof(IEnumerable<IHoverTip>), typeof(HoverTipAlignment)]),
 	];
 
-	public static void Postfix(Control owner, IEnumerable<IHoverTip> hoverTips, NHoverTipSet? __result)
+	public static void Postfix(
+		Control owner,
+		IEnumerable<IHoverTip> hoverTips,
+		HoverTipAlignment alignment,
+		NHoverTipSet? __result)
 	{
 		if (__result is null || !TryGetSourceModel(owner, hoverTips, out var sourceModel))
 			return;
@@ -43,6 +47,8 @@ internal sealed class CardCarouselPreviewPatch : IPatchMethod
 			return;
 
 		cardContainer.Add((CardHoverTip)HoverTipFactory.FromCard(CardModel.FromSerializable(cards[0])));
+		// CreateAndShow 已在后置补丁运行前完成首次排版；加入卡牌后必须重新计算两列位置。
+		__result.SetAlignment(owner, alignment);
 		var previewTip = cardContainer.GetChild<Control>(cardContainer.GetChildCount() - 1);
 		var previewCard = previewTip.GetNode<NCard>("%Card");
 		__result.AddChild(new CardCarouselPreviewNode(cards, previewCard, options.SwitchInterval));
