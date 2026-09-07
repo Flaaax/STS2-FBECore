@@ -4,6 +4,7 @@ using MegaCrit.Sts2.Core.Entities.Multiplayer;
 using MegaCrit.Sts2.Core.Models;
 using MegaCrit.Sts2.Core.Multiplayer;
 using MegaCrit.Sts2.Core.Multiplayer.Game.Lobby;
+using MegaCrit.Sts2.Core.Multiplayer.Game.PeerInput;
 using MegaCrit.Sts2.Core.Multiplayer.Messages.Lobby;
 using MegaCrit.Sts2.Core.Runs;
 using STS2RitsuLib.Patching.Models;
@@ -26,6 +27,9 @@ internal sealed class ContentBlacklistStartRunGatePatch : IPatchMethod
 
 	public static bool Prefix(StartRunLobby __instance)
 	{
+		// 正常新开局前清理上一个 run 残留的会话；快速 SL 不会重新走大厅，因此不会误清理。
+		ContentBlacklistMultiplayerSync.EndSessionIfStale();
+
 		if (ContentBlacklistMultiplayerSync.TryAllowRunStart(__instance.NetService))
 			return true;
 		ContentBlacklistMultiplayerSync.WaitForRunStart(() =>
@@ -56,6 +60,9 @@ internal sealed class ContentBlacklistLoadRunGatePatch : IPatchMethod
 
 	public static bool Prefix(LoadRunLobby __instance, ref Task __result)
 	{
+		// 正常读档前清理上一个 run 残留的会话；快速 SL 不会重新走大厅，因此不会误清理。
+		ContentBlacklistMultiplayerSync.EndSessionIfStale();
+
 		if (ContentBlacklistMultiplayerSync.TryAllowRunStart(__instance.NetService))
 			return true;
 
@@ -206,12 +213,12 @@ internal sealed class ContentBlacklistLobbyCleanupPatch : IPatchMethod
 }
 
 /// <summary>
-/// 运行管理器结束时兜底清理会话覆盖层。
+/// 运行管理器被清理时暂停会话，保留数据以便快速 SL 后恢复。
 /// </summary>
 internal sealed class ContentBlacklistRunCleanupPatch : IPatchMethod
 {
 	public static string PatchId => "fbe_core_content_blacklist_run_cleanup";
-	public static string Description => "Clear content-blacklist authoritative session when a run ends";
+	public static string Description => "Pause content-blacklist session when a run is cleaned up, preserving data for quick SL recovery";
 	public static bool IsCritical => false;
 
 	public static ModPatchTarget[] GetTargets() =>
@@ -221,6 +228,35 @@ internal sealed class ContentBlacklistRunCleanupPatch : IPatchMethod
 
 	public static void Postfix()
 	{
-		ContentBlacklistMultiplayerSync.EndSession();
+		ContentBlacklistMultiplayerSync.PauseSession();
+	}
+}
+
+/// <summary>
+/// RunManager 重新初始化且网络仍连接时，恢复之前暂停的内容黑名单会话。
+/// 兼容所有“保存 → 清理 → 重新初始化 RunManager”的快速 SL 实现。
+/// </summary>
+internal sealed class ContentBlacklistRunInitializePatch : IPatchMethod
+{
+	public static string PatchId => "fbe_core_content_blacklist_run_initialize";
+	public static string Description => "Resume content-blacklist session after RunManager re-initializes while network stays connected";
+	public static bool IsCritical => false;
+
+	public static ModPatchTarget[] GetTargets() =>
+	[
+		new(typeof(RunManager), "InitializeShared",
+			[typeof(INetGameService), typeof(PeerInputSynchronizer), typeof(bool),
+			 typeof(DateTimeOffset?), typeof(long), typeof(long), typeof(long), typeof(int)]),
+	];
+
+	public static void Postfix(RunManager __instance)
+	{
+		var netService = __instance.NetService;
+		if (netService?.IsConnected != true)
+			return;
+		if (!netService.Type.IsMultiplayer())
+			return;
+
+		ContentBlacklistMultiplayerSync.TryResumeSession(netService);
 	}
 }

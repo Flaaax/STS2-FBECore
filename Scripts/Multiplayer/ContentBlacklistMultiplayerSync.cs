@@ -269,7 +269,8 @@ internal static class ContentBlacklistMultiplayerSync
 		lock (Gate)
 			_frozen = true;
 		ContentBlacklistDiagnostics.Info(
-			$"Frozen host-authoritative content-blacklist snapshot revision {snapshot.Revision} for the running session.");
+			$"Frozen host-authoritative content-blacklist snapshot revision {snapshot.Revision} for the running session. " +
+			$"Effective blacklist hash: {ContentBlacklistRegistry.ComputeEffectiveBlacklistHash()}.");
 		return true;
 	}
 
@@ -299,6 +300,84 @@ internal static class ContentBlacklistMultiplayerSync
 		if (!string.IsNullOrWhiteSpace(sessionKey))
 			ContentBlacklistRegistry.ClearAuthoritativeSessionSnapshot(sessionKey);
 		ContentBlacklistRegistry.SetMultiplayerBypass(false);
+	}
+
+	/// <summary>
+	/// 运行管理器被清理时暂停会话，但保留会话数据，以便在快速 SL 等场景下恢复。
+	/// </summary>
+	internal static void PauseSession()
+	{
+		lock (Gate)
+		{
+			_hostNetService = null;
+			_sessionNetService = null;
+			_resumeRunStart = null;
+			_waitingForConfirmation = false;
+			_retryTimerActive = false;
+			// 保留 _hostSessionKey / _localSessionKey / _currentSnapshot / _frozen
+			// 以便 RunManager 重新初始化时恢复。
+		}
+	}
+
+	/// <summary>
+	/// 在新开局/读档入口调用。如果上一个 run 已经结束且网络断开，就彻底清理残留会话。
+	/// </summary>
+	internal static void EndSessionIfStale()
+	{
+		lock (Gate)
+		{
+			if (_hostSessionKey is null && _localSessionKey is null)
+				return;
+
+			// 如果还有活跃网络连接，说明可能是快速 SL 中，不要清理。
+			if (_sessionNetService?.IsConnected == true)
+				return;
+		}
+
+		EndSession();
+	}
+
+	/// <summary>
+	/// RunManager 重新初始化且网络仍连接时，尝试恢复之前暂停的会话。
+	/// </summary>
+	internal static void TryResumeSession(INetGameService netService)
+	{
+		string? sessionKey;
+		ContentBlacklistSessionSnapshot? snapshot;
+		lock (Gate)
+		{
+			sessionKey = _hostSessionKey ?? _localSessionKey;
+			snapshot = _currentSnapshot;
+			if (sessionKey is null || snapshot is null)
+				return;
+
+			// 已经恢复过了。
+			if (_sessionNetService?.IsConnected == true && _frozen)
+				return;
+		}
+
+		ObserveSessionTransport(netService);
+
+		if (!ContentBlacklistRegistry.TryApplyHostAuthoritativeSnapshot(sessionKey, snapshot, out var error) &&
+		    error != "stale_revision")
+		{
+			ContentBlacklistDiagnostics.WarnThrottled(
+				$"sync-resume-failed:{sessionKey}",
+				$"Could not resume content-blacklist session '{sessionKey}': {error}. Falling back to local policy.");
+			EnableFallback($"resume_failed:{error}");
+			return;
+		}
+
+		lock (Gate)
+		{
+			_frozen = true;
+			_waitingForConfirmation = false;
+			PendingAcknowledgements.Clear();
+			RejectedAcknowledgements.Clear();
+		}
+
+		ContentBlacklistDiagnostics.Info(
+			$"Resumed content-blacklist session '{sessionKey}' revision {snapshot.Revision} after run reload.");
 	}
 
 	private static void NotifyLocalPolicyChanged()
@@ -415,7 +494,8 @@ internal static class ContentBlacklistMultiplayerSync
 				lock (Gate)
 					_localSessionKey = message.SessionKey;
 				ContentBlacklistDiagnostics.Info(
-					$"Accepted host content-blacklist snapshot revision {message.Snapshot.Revision}; sending acknowledgement.");
+					$"Accepted host content-blacklist snapshot revision {message.Snapshot.Revision}; sending acknowledgement. " +
+					$"Effective blacklist hash: {ContentBlacklistRegistry.ComputeEffectiveBlacklistHash()}.");
 			}
 			else
 			{

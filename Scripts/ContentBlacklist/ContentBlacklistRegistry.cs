@@ -559,6 +559,18 @@ public static class ContentBlacklistRegistry
 		return Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(serialized)));
 	}
 
+	/// <summary>
+	/// 计算当前有效黑名单（本地来源并集或房主权威快照）的确定性哈希，便于联机同步后比对客户端与房主状态是否一致。
+	/// </summary>
+	internal static string ComputeEffectiveBlacklistHash()
+	{
+		var state = Volatile.Read(ref _effective);
+		var serialized = string.Concat(state.Disabled
+			.OrderBy(FormatContent, StringComparer.Ordinal)
+			.Select(item => $"{(int)item.Kind}:{item.ContentId.Length}:{item.ContentId}\n"));
+		return Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(serialized)));
+	}
+
 	private readonly record struct ContributionKey(string TargetModId, ContentBlacklistSource Source);
 	private sealed record PreparedContribution(string TargetModId, ContentBlacklistSource Source, long Revision,
 		HashSet<ContentBlacklistContent> Disabled)
