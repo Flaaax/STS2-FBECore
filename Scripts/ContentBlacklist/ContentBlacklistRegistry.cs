@@ -151,6 +151,61 @@ public static class ContentBlacklistRegistry
 	}
 
 	/// <summary>
+	/// 原子地整体替换多个目标模组的黑名单贡献。
+	/// 所有输入会在修改注册表前完成校验；成功提交的贡献只重建一次有效状态，并只发出一次本地策略变更通知。
+	/// 适用于一个设置操作同时影响多个内容来源的场景，避免重复重建状态和重复联机同步。
+	/// </summary>
+	/// <returns>实际应用的贡献数量；版本过期的贡献不会计入该值。</returns>
+	public static int ReplaceContributions(IEnumerable<ContentBlacklistContribution> contributions)
+	{
+		ArgumentNullException.ThrowIfNull(contributions);
+		var prepared = contributions.Select(PrepareContribution).ToArray();
+		if (prepared.Length == 0)
+			return 0;
+
+		var duplicate = prepared.GroupBy(static item => item.Key).FirstOrDefault(static group => group.Count() > 1);
+		if (duplicate is not null)
+			throw new ArgumentException(
+				$"批量黑名单提交包含重复来源：'{duplicate.Key.TargetModId}' / " +
+				$"'{duplicate.Key.Source.SourceModId}/{duplicate.Key.Source.SourceKey}'。",
+				nameof(contributions));
+
+		var applied = 0;
+		lock (Gate)
+		{
+			foreach (var item in prepared)
+			{
+				if (Contributions.TryGetValue(item.Key, out var previous) && item.Revision <= previous.Revision)
+					continue;
+
+				var unknown = item.Disabled.Where(content => !IsKnownForTarget(item.TargetModId, content)).ToArray();
+				if (unknown.Length > 0)
+				{
+					ContentBlacklistDiagnostics.WarnThrottled(
+						$"unknown:{item.TargetModId}:{item.Source.SourceModId}:{item.Source.SourceKey}",
+						$"Source '{item.Source.SourceModId}/{item.Source.SourceKey}' submitted {unknown.Length} item(s) not in " +
+						$"target '{item.TargetModId}' catalog. They are retained for diagnostics but are not filtered: " +
+						$"{string.Join(", ", unknown.Select(FormatContent))}.");
+				}
+
+				Contributions[item.Key] = new ContributionState(item.Revision, item.Disabled);
+				applied++;
+			}
+
+			if (applied > 0)
+				RebuildEffectiveState();
+		}
+
+		if (applied > 0)
+		{
+			ContentBlacklistDiagnostics.Info($"Applied {applied} content-blacklist contribution(s) atomically.");
+			LocalPolicyChanged?.Invoke();
+		}
+
+		return applied;
+	}
+
+	/// <summary>
 	/// 清除一个来源的全部禁用项。传入的版本号仍必须大于该来源当前版本号。
 	/// </summary>
 	public static ContentBlacklistUpdateResult ClearContribution(
@@ -451,6 +506,17 @@ public static class ContentBlacklistRegistry
 		return content.Select(item => item.Normalize()).ToHashSet();
 	}
 
+	private static PreparedContribution PrepareContribution(ContentBlacklistContribution contribution)
+	{
+		ArgumentNullException.ThrowIfNull(contribution);
+		var targetModId = NormalizeModId(contribution.TargetModId, nameof(contribution.TargetModId));
+		var source = contribution.Source.Normalize();
+		if (contribution.Revision < 0)
+			throw new ArgumentOutOfRangeException(nameof(contribution), "黑名单版本号不能为负数。");
+		ArgumentNullException.ThrowIfNull(contribution.DisabledContent);
+		return new(targetModId, source, contribution.Revision, NormalizeContent(contribution.DisabledContent));
+	}
+
 	private static string NormalizeModId(string value, string parameterName)
 	{
 		if (string.IsNullOrWhiteSpace(value))
@@ -476,6 +542,11 @@ public static class ContentBlacklistRegistry
 	}
 
 	private readonly record struct ContributionKey(string TargetModId, ContentBlacklistSource Source);
+	private sealed record PreparedContribution(string TargetModId, ContentBlacklistSource Source, long Revision,
+		HashSet<ContentBlacklistContent> Disabled)
+	{
+		public ContributionKey Key => new(TargetModId, Source);
+	}
 	private sealed record ContributionState(long Revision, HashSet<ContentBlacklistContent> Disabled);
 	private sealed record EffectiveState(HashSet<ContentBlacklistContent> Disabled)
 	{
