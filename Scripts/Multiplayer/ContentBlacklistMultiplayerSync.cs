@@ -37,6 +37,7 @@ internal static class ContentBlacklistMultiplayerSync
 	private static long _waitStartedAt;
 	private static int _sessionGeneration;
 	private static bool _retryTimerActive;
+	private static AcknowledgementMessage? _pendingAcknowledgement;
 	private const long ConfirmationTimeoutMs = 5000;
 
 	private static readonly RitsuLibSidecarSyncMessageDescriptor<SnapshotMessage> SnapshotDescriptor = new(
@@ -91,6 +92,9 @@ internal static class ContentBlacklistMultiplayerSync
 				return;
 			_resumeRunStart = resume;
 		}
+		// 新开局和多人读档共用此入口。读档大厅可能在门禁前后更换网络服务对象，
+		// 因此此处重新确保重试计时器已运行，避免确认包永久缺失时把大厅卡住。
+		StartRetryTimer();
 		ScheduleRunStartIfConfirmed();
 	}
 
@@ -285,6 +289,7 @@ internal static class ContentBlacklistMultiplayerSync
 			_frozen = false;
 			_fallback = false;
 			_waitStartedAt = 0;
+			_pendingAcknowledgement = null;
 			_sessionGeneration++;
 			_retryTimerActive = false;
 			PendingAcknowledgements.Clear();
@@ -432,9 +437,19 @@ internal static class ContentBlacklistMultiplayerSync
 			accepted,
 			reason);
 		if (!accepted)
+		{
 			EnableFallback($"snapshot_rejected:{reason}");
+			TrySendAcknowledgement(acknowledgement);
+			return Task.CompletedTask;
+		}
+
+		lock (Gate)
+		{
+			_pendingAcknowledgement = acknowledgement;
+			_waitStartedAt = System.Environment.TickCount64;
+		}
 		if (!TrySendAcknowledgement(acknowledgement))
-			EnableFallback("acknowledgement_send_failed");
+			StartRetryTimer();
 
 		return Task.CompletedTask;
 	}
@@ -511,7 +526,7 @@ internal static class ContentBlacklistMultiplayerSync
 	// 重试在 Godot 主线程运行；代次校验防止旧大厅的定时回调污染新会话。
 	private static void StartRetryTimer()
 	{
-		if (_retryTimerActive || _frozen || _sessionNetService is not NetHostGameService)
+		if (_retryTimerActive || _frozen || _sessionNetService is not (NetHostGameService or NetClientGameService))
 			return;
 		var tree = NGame.Instance?.GetTree();
 		if (tree is null)
@@ -539,7 +554,18 @@ internal static class ContentBlacklistMultiplayerSync
 		if (_frozen || _sessionNetService?.IsConnected != true)
 			return;
 		if (_sessionNetService is NetClientGameService)
+		{
+			AcknowledgementMessage? acknowledgement;
+			lock (Gate)
+				acknowledgement = _pendingAcknowledgement;
+			if (acknowledgement is null)
+				return;
+			if (TrySendAcknowledgement(acknowledgement))
+				return;
+			if (System.Environment.TickCount64 - _waitStartedAt >= ConfirmationTimeoutMs)
+				EnableFallback("acknowledgement_send_timed_out");
 			return;
+		}
 		if (_waitingForConfirmation &&
 		    (RejectedAcknowledgements.Count > 0 || (PendingAcknowledgements.Count > 0 &&
 		     System.Environment.TickCount64 - _waitStartedAt >= ConfirmationTimeoutMs)))
@@ -574,6 +600,11 @@ internal static class ContentBlacklistMultiplayerSync
 		{
 			if (!RitsuLibSidecarSyncMessages.SendToHost(service, AcknowledgementDescriptor, acknowledgement))
 				return false;
+			lock (Gate)
+			{
+				if (_pendingAcknowledgement == acknowledgement)
+					_pendingAcknowledgement = null;
+			}
 			ContentBlacklistDiagnostics.Info($"Sent content-blacklist acknowledgement for snapshot revision {acknowledgement.Revision}.");
 			return true;
 		}
@@ -590,6 +621,7 @@ internal static class ContentBlacklistMultiplayerSync
 			return;
 		_fallback = true;
 		_frozen = true;
+		_pendingAcknowledgement = null;
 		PendingAcknowledgements.Clear();
 		RejectedAcknowledgements.Clear();
 		ContentBlacklistRegistry.SetMultiplayerBypass(true);
