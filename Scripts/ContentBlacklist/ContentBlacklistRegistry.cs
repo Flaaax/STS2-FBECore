@@ -23,6 +23,17 @@ public static class ContentBlacklistRegistry
 	private static Dictionary<string, HashSet<ContentBlacklistContent>>? ActiveSessionSnapshots;
 
 	private static EffectiveState _effective = EffectiveState.Empty;
+	private static bool _multiplayerBypass;
+
+	// 仅覆盖当前联机会话的有效状态；保留所有本地贡献，退出后原样恢复。
+	internal static void SetMultiplayerBypass(bool enabled)
+	{
+		lock (Gate)
+		{
+			_multiplayerBypass = enabled;
+			RebuildEffectiveState();
+		}
+	}
 
 	/// <summary>
 	/// 本地来源黑名单变化后触发。仅供 FBECore 的联机同步层监听。
@@ -402,6 +413,8 @@ public static class ContentBlacklistRegistry
 		var normalized = content.Normalize();
 		lock (Gate)
 		{
+			if (_multiplayerBypass)
+				return [];
 			if (IsDisabledByActiveSession(normalized))
 				return [new ContentBlacklistSource(Entry.ModId, "authoritative_session")];
 
@@ -441,6 +454,11 @@ public static class ContentBlacklistRegistry
 
 	private static void RebuildEffectiveState()
 	{
+		if (_multiplayerBypass)
+		{
+			Volatile.Write(ref _effective, EffectiveState.Empty);
+			return;
+		}
 		var disabled = new HashSet<ContentBlacklistContent>();
 		foreach (var targetModId in Catalogs.Keys)
 		{

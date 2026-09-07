@@ -1,0 +1,4 @@
+{
+  "FBE_CORE.BLACKLIST_SYNC_FALLBACK.title": "FBECore：黑名单同步失败",
+  "FBE_CORE.BLACKLIST_SYNC_FALLBACK.body": "多人黑名单同步失败或超时。本次联机会话已忽略全部黑名单，游戏将正常继续。你的本地黑名单设置未被修改。"
+}

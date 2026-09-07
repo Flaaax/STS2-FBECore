@@ -1,0 +1,4 @@
+{
+  "FBE_CORE.BLACKLIST_SYNC_FALLBACK.title": "FBECore: Blacklist sync failed",
+  "FBE_CORE.BLACKLIST_SYNC_FALLBACK.body": "Multiplayer blacklist sync failed or timed out. All blacklists are bypassed for this multiplayer session so the game can continue. Your local blacklist settings are unchanged."
+}
