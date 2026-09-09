@@ -3,6 +3,7 @@ using HarmonyLib;
 using MegaCrit.Sts2.Core.Entities.Multiplayer;
 using MegaCrit.Sts2.Core.Models;
 using MegaCrit.Sts2.Core.Multiplayer;
+using MegaCrit.Sts2.Core.Multiplayer.Game;
 using MegaCrit.Sts2.Core.Multiplayer.Game.Lobby;
 using MegaCrit.Sts2.Core.Multiplayer.Game.PeerInput;
 using MegaCrit.Sts2.Core.Multiplayer.Messages.Lobby;
@@ -218,7 +219,10 @@ internal sealed class ContentBlacklistLobbyCleanupPatch : IPatchMethod
 internal sealed class ContentBlacklistRunCleanupPatch : IPatchMethod
 {
 	public static string PatchId => "fbe_core_content_blacklist_run_cleanup";
-	public static string Description => "Pause content-blacklist session when a run is cleaned up, preserving data for quick SL recovery";
+
+	public static string Description =>
+		"Pause content-blacklist session when a run is cleaned up, preserving data for quick SL recovery";
+
 	public static bool IsCritical => false;
 
 	public static ModPatchTarget[] GetTargets() =>
@@ -239,14 +243,19 @@ internal sealed class ContentBlacklistRunCleanupPatch : IPatchMethod
 internal sealed class ContentBlacklistRunInitializePatch : IPatchMethod
 {
 	public static string PatchId => "fbe_core_content_blacklist_run_initialize";
-	public static string Description => "Resume content-blacklist session after RunManager re-initializes while network stays connected";
+
+	public static string Description =>
+		"Resume content-blacklist session after RunManager re-initializes while network stays connected";
+
 	public static bool IsCritical => false;
 
 	public static ModPatchTarget[] GetTargets() =>
 	[
 		new(typeof(RunManager), "InitializeShared",
-			[typeof(INetGameService), typeof(PeerInputSynchronizer), typeof(bool),
-			 typeof(DateTimeOffset?), typeof(long), typeof(long), typeof(long), typeof(int)]),
+		[
+			typeof(INetGameService), typeof(PeerInputSynchronizer), typeof(bool),
+			typeof(DateTimeOffset?), typeof(long), typeof(long), typeof(long), typeof(int)
+		]),
 	];
 
 	public static void Postfix(RunManager __instance)
