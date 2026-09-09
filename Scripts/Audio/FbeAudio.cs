@@ -4,8 +4,8 @@ using MegaCrit.Sts2.Core.Saves;
 namespace FBECore.Audio;
 
 /// <summary>
-/// Plays imported Godot audio resources through the game's SFX volume controls.
-/// Resource paths must use <c>res://</c> or <c>user://</c>.
+/// 播放导入的 Godot 音频资源，并遵循原版音量模型（relativeVolume × 通道设置² × Master²）。
+/// 资源路径必须使用 <c>res://</c> 或 <c>user://</c>。
 /// </summary>
 public static class FbeAudio
 {
@@ -223,17 +223,26 @@ public static class FbeAudio
     {
         var settings = SaveManager.Instance.SettingsSave;
         return new AudioVolumeSettings(
-            settings.VolumeMaster,
             settings.VolumeSfx,
             settings.VolumeBgm,
             settings.VolumeAmbience);
     }
 
+    /// <summary>
+    /// 计算应设置到 AudioStreamPlayer 的线性音量。
+    /// 原版 FMOD/NDebugAudioManager 的音量模型为：单个音效音量 × 通道设置² × Master²。
+    /// FBECore 将播放器挂到 Master bus，Master² 已由该总线统一处理，因此这里只需要再乘上对应通道设置的平方。
+    /// </summary>
     internal static float GetFinalVolume(float relativeVolume, AudioVolumeChannel volumeChannel,
         AudioVolumeSettings settings)
     {
-        return Math.Clamp(relativeVolume, 0f, 4f) *
-               Math.Clamp(settings.Master * settings.GetChannelVolume(volumeChannel), 0f, 1f);
+        var channelVolume = volumeChannel switch
+        {
+            AudioVolumeChannel.Bgm => settings.Bgm,
+            AudioVolumeChannel.Ambience => settings.Ambience,
+            _ => settings.Sfx,
+        };
+        return Math.Clamp(relativeVolume, 0f, 4f) * Math.Clamp(channelVolume * channelVolume, 0f, 1f);
     }
 
     private static float GetStartPosition(float startPositionSeconds)
@@ -247,18 +256,7 @@ public static class FbeAudio
     }
 }
 
-internal readonly record struct AudioVolumeSettings(float Master, float Sfx, float Bgm, float Ambience)
-{
-    public float GetChannelVolume(AudioVolumeChannel volumeChannel)
-    {
-        return volumeChannel switch
-        {
-            AudioVolumeChannel.Bgm => Bgm,
-            AudioVolumeChannel.Ambience => Ambience,
-            _ => Sfx,
-        };
-    }
-}
+internal readonly record struct AudioVolumeSettings(float Sfx, float Bgm, float Ambience);
 
 /// <summary>
 /// Selects the original game's non-master volume control applied to an imported audio stream.
@@ -311,8 +309,8 @@ public class AudioPlaybackOptions
     public float Pitch { get; init; } = 1f;
 
     /// <summary>
-    /// The original game's volume control that affects this audio. Defaults to SFX for backwards compatibility.
-    /// The master-volume setting always applies as well.
+    /// 选择该音频对应的原版音量通道。默认使用 SFX 以保持向后兼容。
+    /// Master 音量始终会额外应用，遵循原版的平方音量模型。
     /// </summary>
     public AudioVolumeChannel VolumeChannel { get; init; } = AudioVolumeChannel.Sfx;
 
@@ -398,7 +396,9 @@ public sealed class AudioOneShotHandle : IDisposable
 
 internal partial class FbeAudioHost : Node
 {
-    private static readonly StringName SfxBus = new("SFX");
+    // 使用 Master bus：原版已通过 DebugAudio.SetMasterAudioVolume 将其设为 Master²，
+    // 因此 FBECore 只需在播放器层级补偿各通道设置²，即可复现原版的 relativeVolume × channel² × Master² 模型。
+    private static readonly StringName MasterBus = new("Master");
     private readonly Dictionary<string, LoopPlayer> _loopPlayers = new();
     private readonly Dictionary<string, OneShotPlayer> _oneShotPlayers = new();
     private AudioVolumeSettings _lastVolumeSettings;
@@ -592,7 +592,7 @@ internal partial class FbeAudioHost : Node
         {
             Stream = stream,
             PitchScale = pitch,
-            Bus = SfxBus,
+            Bus = MasterBus,
         };
         ApplyVolume(player, relativeVolume, volumeChannel, FbeAudio.GetVolumeSettings());
         return player;
