@@ -28,6 +28,7 @@
     <BuildRuntimeOnly Condition="'$(BuildRuntimeOnly)' == ''">false</BuildRuntimeOnly>
     <AssemblyName Condition="'$(BuildRuntimeOnly)' == 'true'">$(MSBuildProjectName).Runtime</AssemblyName>
     <DeployMod Condition="'$(DeployMod)' == ''">false</DeployMod>
+    <IsolatedBuild Condition="'$(IsolatedBuild)' == ''">false</IsolatedBuild>
     <CollectRuntime Condition="'$(CollectRuntime)' == ''">false</CollectRuntime>
     <CollectModAssets Condition="'$(CollectModAssets)' == ''">false</CollectModAssets>
     <EnableJmcDispatch Condition="'$(EnableJmcDispatch)' == ''">false</EnableJmcDispatch>
@@ -81,13 +82,21 @@
   </ItemGroup>
 
   <Target Name="CheckProcessBeforeBuild" BeforeTargets="PrepareForBuild;CurrentVersion;AllVersion"
-          Condition="'$(DesignTimeBuild)' != 'true' and '$(IsInnerGodotExport)' != 'true'">
+          Condition="'$(DesignTimeBuild)' != 'true' and '$(IsInnerGodotExport)' != 'true' and '$(IsolatedBuild)' != 'true'">
     <Exec Command="powershell -NoProfile -ExecutionPolicy Bypass -Command &quot;if (Get-Process -Name '$(BlockBuildIfProcessRunning)' -ErrorAction SilentlyContinue) { exit 1 } else { exit 0 }&quot;"
           IgnoreExitCode="true">
       <Output TaskParameter="ExitCode" PropertyName="_ProcessCheckExitCode" />
     </Exec>
     <Error Condition="'$(_ProcessCheckExitCode)' != '0'"
            Text="检测到进程 $(BlockBuildIfProcessRunning).exe 正在运行，已中止构建。请先关闭游戏后再重新 build。" />
+  </Target>
+
+  <Target Name="ValidateIsolatedBuild" BeforeTargets="PrepareForBuild;CurrentVersion;AllVersion"
+          Condition="'$(DesignTimeBuild)' != 'true' and '$(IsInnerGodotExport)' != 'true' and '$(IsolatedBuild)' == 'true'">
+    <Error Condition="'$(DispatchPublishDir)' == '$(ModDeployDir)'"
+           Text="隔离构建的 DispatchPublishDir 不能指向游戏 mods 目录。" />
+    <Error Condition="'$(LocalDependenciesRoot)' == 'E:\STS\STS2\Dependencies'"
+           Text="隔离构建的 LocalDependenciesRoot 不能指向工作区依赖镜像。" />
   </Target>
 
   <Target Name="PrintSts2BuildContext" BeforeTargets="CoreCompile" Condition="'$(DesignTimeBuild)' != 'true'">

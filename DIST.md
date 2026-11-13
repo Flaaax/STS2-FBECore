@@ -30,6 +30,9 @@ E:\STS\STS2\Dependencies\FBECore\
 - `build`：打包当前 beta 版本，更新游戏目录和对应版本的本地 Runtime 引用。
 - `build 0.107.1`：仅更新稳定版 Runtime。
 - `build all`：重建所有 Runtime；会清理并重建游戏包与本地 `Dependencies\FBECore\runtimes`。
+- `build all --no-deploy`：在系统临时目录创建唯一的独立暂存目录，完整构建所有 Runtime、Dispatch、Bootstrap 与 PCK，不写入游戏目录或工作区依赖镜像。`--no-deploy` 可放在版本目标之前或之后。
+
+隔离模式会绕过“游戏正在运行”检查，因为它不会发布到游戏目录；普通构建仍保留该保护。暂存目录必须位于 Godot 项目之外，避免被递归打入 PCK。
 
 下层 mod 必须依据 `Sts2GameVersion` 引用 `Dependencies\FBECore\runtimes\<version>\FBECore.Runtime.dll`，且设置 `Private=false`。运行时依赖仍由 manifest 中的 `FBECore` mod ID 保证加载顺序。
 
