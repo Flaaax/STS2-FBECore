@@ -11,7 +11,9 @@
     <JmcModLibDir>E:\STS\STS2\BuildTools\JmcModLib</JmcModLibDir>
 
     <Sts2LatestVersion>0.107.1</Sts2LatestVersion>
-    <Sts2BetaVersion>0.111.0</Sts2BetaVersion>
+    <Sts2BetaVersion>0.113.0</Sts2BetaVersion>
+    <Sts2BetaFallbackMinimumGameVersion>0.114.0</Sts2BetaFallbackMinimumGameVersion>
+    <Sts2NewerVersionFallbackId>$(Sts2BetaVersion)-newer-fallback</Sts2NewerVersionFallbackId>
     <Sts2GameVersion Condition="'$(Sts2GameVersion)' == '' and $([System.String]::Copy('$(Configuration)').StartsWith('Release '))">$([System.String]::Copy('$(Configuration)').Substring(8))</Sts2GameVersion>
     <Sts2GameVersion Condition="'$(Sts2GameVersion)' == ''">$(Sts2BetaVersion)</Sts2GameVersion>
     <Sts2DataDir>$(Sts2BinaryRoot)\$(Sts2GameVersion)\data_sts2_windows_x86_64</Sts2DataDir>
@@ -58,7 +60,7 @@
     </Sts2SupportedVersion>
     <Sts2SupportedVersion Include="$(Sts2BetaVersion)">
       <Configuration>Release $(Sts2BetaVersion)</Configuration>
-      <MaxGameVersionExclusive>0.112.0</MaxGameVersionExclusive>
+      <MaxGameVersionExclusive>$(Sts2BetaFallbackMinimumGameVersion)</MaxGameVersionExclusive>
     </Sts2SupportedVersion>
   </ItemGroup>
 
@@ -71,9 +73,9 @@
       <HintPath>$(Sts2DataDir)\0Harmony.dll</HintPath>
       <Private>false</Private>
     </Reference>
-    <PackageReference Include="STS2.RitsuLib" Version="0.5.12"
+    <PackageReference Include="STS2.RitsuLib" Version="0.6.11"
                       Condition="'$(Sts2GameVersion)' == '$(Sts2BetaVersion)'" />
-    <PackageReference Include="STS2.RitsuLib.Compat.0.107.1" Version="0.4.66"
+    <PackageReference Include="STS2.RitsuLib.Compat.0.107.1" Version="0.6.11"
                       Condition="'$(Sts2GameVersion)' == '$(Sts2LatestVersion)'" />
   </ItemGroup>
 
@@ -129,6 +131,20 @@
         <ProbeAllDlls>false</ProbeAllDlls>
       </JmcDispatchRuntime>
     </ItemGroup>
+    <ItemGroup Condition="'$(DispatchPackageVersion)' == '' Or '$(DispatchPackageVersion)' == '$(Sts2BetaVersion)'">
+      <JmcDispatchRuntime Include="$(Sts2NewerVersionFallbackId)">
+        <MinGameVersion>$(Sts2BetaFallbackMinimumGameVersion)</MinGameVersion>
+        <RuntimeAssembly>runtimes/$(Sts2BetaVersion)/$(MSBuildProjectName).Runtime.dll</RuntimeAssembly>
+        <ProbeDirectories>runtimes/$(Sts2BetaVersion)</ProbeDirectories>
+        <SourcePath>$(DispatchPublishDir)\runtimes\$(Sts2BetaVersion)\$(MSBuildProjectName).Runtime.dll</SourcePath>
+        <ProbeAllDlls>false</ProbeAllDlls>
+      </JmcDispatchRuntime>
+    </ItemGroup>
+  </Target>
+
+  <Target Name="RemoveNewerVersionFallbackRuntimeMirror" AfterTargets="JmcDispatchPublish"
+          Condition="'$(EnableJmcDispatch)' == 'true' and ('$(DispatchPackageVersion)' == '' Or '$(DispatchPackageVersion)' == '$(Sts2BetaVersion)')">
+    <RemoveDir Directories="$(DispatchPublishDir)\runtimes\$(Sts2NewerVersionFallbackId)" />
   </Target>
 
   <Target Name="CollectRuntime" AfterTargets="Build"

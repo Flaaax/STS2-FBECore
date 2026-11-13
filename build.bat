@@ -1,7 +1,7 @@
 @echo off
 setlocal EnableDelayedExpansion
 
-set "LATEST_VERSION=0.111.0"
+set "LATEST_VERSION=0.113.0"
 set "BUILD_TARGET=latest"
 set "BUILD_TARGET_SET=0"
 set "NO_DEPLOY=0"
@@ -67,7 +67,7 @@ goto end
 :help
 echo Usage:
 echo.
-echo   build [latest^|all^|0.107.1^|0.111.0] [--no-deploy]
+echo   build [latest^|all^|0.107.1^|0.113.0] [--no-deploy]
 echo.
 echo --no-deploy may appear before or after the version target. It writes the complete package
 echo and dependency mirror to a unique system temporary directory without publishing to the game.

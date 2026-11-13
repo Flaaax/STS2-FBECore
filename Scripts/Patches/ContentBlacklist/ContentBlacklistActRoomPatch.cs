@@ -22,8 +22,14 @@ internal sealed class ContentBlacklistActRoomPatch : IPatchMethod
 
 	public static ModPatchTarget[] GetTargets() =>
 	[
+#if STS2_Stable
 		new(typeof(ActModel), nameof(ActModel.GenerateRooms),
 			[typeof(Rng), typeof(UnlockState), typeof(bool)]),
+#else
+		// 0.113.0 为 Blitz 模式新增了第四个布尔参数。
+		new(typeof(ActModel), nameof(ActModel.GenerateRooms),
+			[typeof(Rng), typeof(UnlockState), typeof(bool), typeof(bool)]),
+#endif
 	];
 
 	public static void Postfix(ActModel __instance, UnlockState unlockState)
