@@ -140,12 +140,7 @@ internal sealed class ContentBlacklistRunLobbyRejoinPatch : IPatchMethod
 	public static void Postfix(RunLobby __instance, ulong senderId)
 	{
 		// 原版处理完成后才确认该玩家确实被允许重连，避免向无资格连接泄露会话配置。
-		// 0.107 为 ConnectedPlayerIds，较新版本重命名为 PlayerIds。
-#if STS2_Stable
-		if (__instance.ConnectedPlayerIds.Contains(senderId))
-#else
 		if (__instance.PlayerIds.Contains(senderId))
-#endif
 			ContentBlacklistMultiplayerSync.SendCurrentSnapshotToRejoiningPeer(senderId);
 	}
 }

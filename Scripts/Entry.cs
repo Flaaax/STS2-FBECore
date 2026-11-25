@@ -1,6 +1,4 @@
 using System.Reflection;
-using HarmonyLib;
-using MegaCrit.Sts2.Core.Helpers;
 using MegaCrit.Sts2.Core.Logging;
 using MegaCrit.Sts2.Core.Modding;
 using STS2RitsuLib;
@@ -64,21 +62,6 @@ public static class Entry
         if (assembly.GetName().Name == ModId)
             return;
 
-#if STS2_Stable
-        Action<Mod>? onModDetected = null;
-        onModDetected = mod =>
-        {
-            if (mod.manifest?.id != ModId)
-                return;
-
-            mod.assembly = assembly;
-            Traverse.Create(typeof(ReflectionHelper)).Field("_modTypes").SetValue(null);
-            ModManager.OnModDetected -= onModDetected;
-            Log.Info($"Associated runtime assembly {assembly} with mod {ModId} (0.107.1 compatibility path).");
-        };
-        ModManager.OnModDetected += onModDetected;
-#else
         ModManager.AssociateAssemblyWithMod(ModId, assembly);
-#endif
     }
 }

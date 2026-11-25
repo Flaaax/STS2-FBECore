@@ -1,8 +1,10 @@
 # FBECore 构建与本地依赖分发
 
-FBECore 同时支持 `0.107.1` 与 `0.113.0`。它使用 JML Dispatch：根目录的 `FBECore.dll` 是入口 DLL，真正的公共 API 位于按游戏版本区分的 `FBECore.Runtime.dll`。
+FBECore 为稳定版 `0.111.1` 复用 `0.111.0` Runtime，同时支持测试版 `0.114.0`。它使用 JML Dispatch：根目录的 `FBECore.dll` 是入口 DLL，真正的公共 API 位于按游戏版本区分的 `FBECore.Runtime.dll`。
 
-`0.107.1` 支持范围为 `[0.107.1, 0.108.0)`，`0.113.0` 支持范围为 `[0.113.0, 0.114.0)`。游戏版本为 `0.114.0` 或更高时，分派器会回退使用 `0.113.0` Runtime；版本空档与无法识别的版本仍会拒绝加载。
+`0.111.0` Runtime 支持范围为 `[0.111.0, 0.112.0)`，`0.114.0` 支持范围为 `[0.114.0, 0.115.0)`。游戏版本为 `0.115.0` 或更高时，分派器会回退使用 `0.114.0` Runtime；版本空档与无法识别的版本仍会拒绝加载。
+
+稳定版使用 RitsuLib 0.111.0 兼容包 0.6.11 编译，测试版使用 RitsuLib 0.6.16 编译。发布包要求 RitsuLib 0.6.16 或更高版本。
 
 ## 输出位置
 
@@ -30,7 +32,7 @@ E:\STS\STS2\Dependencies\FBECore\
 ## 构建目标
 
 - `build`：打包当前 beta 版本，更新游戏目录和对应版本的本地 Runtime 引用。
-- `build 0.107.1`：仅更新稳定版 Runtime。
+- `build 0.111.0`：仅更新稳定版 Runtime。
 - `build all`：重建所有 Runtime；会清理并重建游戏包与本地 `Dependencies\FBECore\runtimes`。
 - `build all --no-deploy`：在系统临时目录创建唯一的独立暂存目录，完整构建所有 Runtime、Dispatch、Bootstrap 与 PCK，不写入游戏目录或工作区依赖镜像。`--no-deploy` 可放在版本目标之前或之后。
 

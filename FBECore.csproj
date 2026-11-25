@@ -10,9 +10,9 @@
     <Sts2BinaryRoot>E:\STS\STS2\STS2 binary</Sts2BinaryRoot>
     <JmcModLibDir>E:\STS\STS2\BuildTools\JmcModLib</JmcModLibDir>
 
-    <Sts2LatestVersion>0.107.1</Sts2LatestVersion>
-    <Sts2BetaVersion>0.113.0</Sts2BetaVersion>
-    <Sts2BetaFallbackMinimumGameVersion>0.114.0</Sts2BetaFallbackMinimumGameVersion>
+    <Sts2LatestVersion>0.111.0</Sts2LatestVersion>
+    <Sts2BetaVersion>0.114.0</Sts2BetaVersion>
+    <Sts2BetaFallbackMinimumGameVersion>0.115.0</Sts2BetaFallbackMinimumGameVersion>
     <Sts2NewerVersionFallbackId>$(Sts2BetaVersion)-newer-fallback</Sts2NewerVersionFallbackId>
     <Sts2GameVersion Condition="'$(Sts2GameVersion)' == '' and $([System.String]::Copy('$(Configuration)').StartsWith('Release '))">$([System.String]::Copy('$(Configuration)').Substring(8))</Sts2GameVersion>
     <Sts2GameVersion Condition="'$(Sts2GameVersion)' == ''">$(Sts2BetaVersion)</Sts2GameVersion>
@@ -56,7 +56,7 @@
   <ItemGroup>
     <Sts2SupportedVersion Include="$(Sts2LatestVersion)">
       <Configuration>Release $(Sts2LatestVersion)</Configuration>
-      <MaxGameVersionExclusive>0.108.0</MaxGameVersionExclusive>
+      <MaxGameVersionExclusive>0.112.0</MaxGameVersionExclusive>
     </Sts2SupportedVersion>
     <Sts2SupportedVersion Include="$(Sts2BetaVersion)">
       <Configuration>Release $(Sts2BetaVersion)</Configuration>
@@ -73,9 +73,9 @@
       <HintPath>$(Sts2DataDir)\0Harmony.dll</HintPath>
       <Private>false</Private>
     </Reference>
-    <PackageReference Include="STS2.RitsuLib" Version="0.6.11"
+    <PackageReference Include="STS2.RitsuLib" Version="0.6.16"
                       Condition="'$(Sts2GameVersion)' == '$(Sts2BetaVersion)'" />
-    <PackageReference Include="STS2.RitsuLib.Compat.0.107.1" Version="0.6.11"
+    <PackageReference Include="STS2.RitsuLib.Compat.0.111.0" Version="0.6.11"
                       Condition="'$(Sts2GameVersion)' == '$(Sts2LatestVersion)'" />
   </ItemGroup>
 
