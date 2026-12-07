@@ -87,6 +87,22 @@ public static class FbeAudio
         return true;
     }
 
+    /// <summary>
+    /// 更新指定循环音频的相对音量，不会重新开始播放。
+    /// </summary>
+    public static bool SetLoopVolume(string loopKey, float volume)
+    {
+        if (string.IsNullOrWhiteSpace(loopKey) || !float.IsFinite(volume))
+            return false;
+
+        var host = EnsureHost();
+        if (host is null)
+            return false;
+
+        host.SetLoopVolumeDeferred(loopKey.Trim(), Math.Clamp(volume, 0f, 4f));
+        return true;
+    }
+
     public static bool IsLoopPlaying(string loopKey)
     {
         if (string.IsNullOrWhiteSpace(loopKey))
@@ -440,6 +456,11 @@ internal partial class FbeAudioHost : Node
         CallDeferred(nameof(StopLoopByKey), loopKey);
     }
 
+    public void SetLoopVolumeDeferred(string loopKey, float relativeVolume)
+    {
+        CallDeferred(nameof(SetLoopVolume), loopKey, relativeVolume);
+    }
+
     public void StopLoopDeferred(string loopKey, string loopId)
     {
         CallDeferred(nameof(StopLoopByHandle), loopKey, loopId);
@@ -541,6 +562,16 @@ internal partial class FbeAudioHost : Node
             loop.Player.Stop();
             loop.Player.QueueFree();
         }
+    }
+
+    public void SetLoopVolume(string loopKey, float relativeVolume)
+    {
+        if (!_loopPlayers.TryGetValue(loopKey, out var loop) || !GodotObject.IsInstanceValid(loop.Player))
+            return;
+
+        loop = loop with { RelativeVolume = relativeVolume };
+        _loopPlayers[loopKey] = loop;
+        ApplyVolume(loop.Player, loop.RelativeVolume, loop.VolumeChannel, FbeAudio.GetVolumeSettings());
     }
 
     public void StopLoopByHandle(string loopKey, string loopId)
